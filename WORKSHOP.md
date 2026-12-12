@@ -26,6 +26,29 @@ Ride statistics can include an amber **Other** segment as the last entry in the 
 
 ---
 
+## Diagnostics and recovery
+
+`web/workshop/diagnostic-scan.js` schedules one registered read at a time
+through the engine. A quick scan includes known kinds. Full adds unknown
+kinds. Both skip command and sensitive key entries. A matching serial and
+address sequence are required to resume after a dropout. The cursor lasts
+only for this page. Scan results are available in full JSON exports and can
+be compared using Session Log. Extended scan values can include identifiers.
+
+`preferences.js` matches the current registry to five guided editors. A clock
+change uses the time at staging. Walk assist needs a recognised payload and
+keeps the existing speed bytes. A full backup can preselect start mode,
+language, units and walk assist for the same drive unit and session type.
+Restoring uses current editor options and the normal staged writer. It skips
+stale clock values, unmatched settings and any walk speed change. A separate
+action fills the existing port, installed light startup mode and service
+forms for review. Only future reminders representable by those forms qualify.
+
+`snapshots.js` serializes the pre-change readout before a batch when opted
+in. Browser persistence and the download are best effort. A backup can
+include serial numbers and raw data. Removing the offline app cache leaves
+saved snapshots available.
+
 ## Component detection
 
 1. **Optional component probing:**

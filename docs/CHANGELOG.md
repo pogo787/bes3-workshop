@@ -6,6 +6,23 @@ single source of truth; every commit that changes behaviour bumps that version
 and adds an entry here, newest first. The top entry below must match
 `POLICY.VERSION` (a source check enforces this).
 
+## 0.61.0 — 2026-12-12
+
+- Removed the browser-only ride and maintenance diary. Bike statistics and service reminders remain available. Existing local entries are untouched.
+- Added per-pack charging and light reserve readings, scan timing and a reminder during long scans.
+- Refined report colours and bicycle artwork. Added SelfBike to Foundations & Acknowledgments as a feature reference.
+
+## 0.60.0 — 2026-12-12
+
+- Added battery checks and range estimates, ride history, a maintenance diary, local snapshots and readout comparison.
+- Added guided settings, registry diagnostics and a shareable text summary.
+- Added reviewable backup defaults for service, light startup and power ports.
+  Applying a port change now preserves the dedicated boolean verification.
+- Added opt-in offline use, text summaries and light and dark browser printing. Added traction and tensioner readings
+  to the mode table and PDF where the bike reports them.
+- Added guidance by reporting component for uncatalogued faults. Anonymised
+  exports withhold extra scan values outside the normal read plan.
+
 ## 0.59.0 — 2026-11-20
 
 - **Live bench port restoration:** Support restoring `DriveUnit.LOW_POWER_PORT_ACTIVE` and `DriveUnit.HIGH_POWER_PORT_ACTIVE` from an empty proto3 (`""`) OFF baseline via `08 00` / `Writers.portActive`, unblocking `live.ports.toggle-high` when the port starts OFF.

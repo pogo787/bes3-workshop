@@ -1989,6 +1989,8 @@
       : v.value;
     return Object.assign({}, v, { display: text, value, hex: '' });
   }
+  const standardReadKeys = new Set(Object.entries(READ_PLAN).flatMap(([component, names]) =>
+    names.map(name => component + '.' + name)));
   function anonymizeValues(values) {
     const out = {};
     for (const key of Object.keys(values || {})) {
@@ -2008,6 +2010,10 @@
           value: typeof v.value === 'string' ? POLICY.maskIdentifier(v.value) : v.value,
           hex: '',
         });
+      } else if (!standardReadKeys.has(key)) {
+        // Extended scan results may contain opaque identifiers in any decoded
+        // field. Keep only the outcome outside the normal read plan.
+        out[key] = { status: v.status, display: '[scan value withheld]', value: null, hex: '' };
       } else {
         out[key] = v;
       }
@@ -2140,6 +2146,7 @@
   }
 
   window.Bes3Workshop = {
+    isStandardRead: (component, name) => standardReadKeys.has(component + '.' + name),
     state, on, off, connect, connectBleMcsp, connectLiveDataBle, disconnect, closeReadout, startDemo, readAll, readKey, Writers, runPlan, clearFaultMemory,
     probeRemoteRegisters, remoteProbeCandidates,
     importReaderReport, importWorkshop, exportState, setExperimental,

@@ -1,0 +1,33 @@
+.snapshots {
+  margin-block: var(--s4);
+  text-align: left;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.snapshots summary { cursor: pointer; font-weight: 600; }
+.snapshots__body { display: grid; gap: var(--s3); grid-template-columns: minmax(0, 1fr); margin-top: var(--s3); }
+.snapshots__body > p:empty { display: none; }
+.snapshots__actions, .snapshots__selectors {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.snapshots__actions + .snapshots__actions { border-top: 1px solid var(--line); margin-top: var(--s2); padding-top: var(--s2); }
+.snapshots__actions span { margin-right: auto; }
+.snapshots__selectors > div { flex: 1 1 16rem; min-width: 0; }
+.snapshots__selectors select, .snapshots__selectors input[type=file] {
+  margin-block: var(--s1);
+  width: 100%;
+  font: inherit;
+  color: inherit;
+}
+.snapshots__selectors select {
+  display: block;
+  background: var(--surface);
+  padding: var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.snapshots__results { max-height: 28rem; overflow: auto; }
+.snapshots__results .t td { white-space: normal; }

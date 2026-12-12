@@ -1,7 +1,7 @@
 # Upstream sources and provenance
 
-This repository builds on three upstream open-source projects and one
-additional read-only research reference. This file records their repository
+This repository builds on three upstream open-source projects and two
+additional read-only research references. This file records their repository
 URLs, the maintainer-provided contribution descriptions, the license terms
 verified during review, and how each source relates to this codebase.
 
@@ -29,6 +29,7 @@ they are not pinned dependencies and may have advanced since.
 | [`radiohound/bosch-smart-system-ble`](https://github.com/radiohound/bosch-smart-system-ble) | Smart System BLE/MCSP research, write-behavior and response-handling insights, and research informing verify-by-reread | Docs/data CC BY 4.0 (redundo.app); code MIT | `97def2bbbfae0d373e67d9cd3911c1dae35f4323` |
 | [`revlat/bes3-analyzer`](https://github.com/revlat/bes3-analyzer/tree/main) | CAN-bus datapoint analysis and cross-verification of light and service-interval addresses | MIT (Copyright 2025 revlat) | `46fd5c374934ab3f6bf4825c464f57afdda80746` |
 | [`bg443/BikeBridge`](https://codeberg.org/bg443/BikeBridge) | Bosch BES3 MCSP/BLE protocol research: segmentation reassembly, `MobileApp` (`0x40xx`) peer request handling, registration ordering, and assist-mode message schemas | GPL-3.0-or-later — **research reference only, no code copied** | source archive reviewed 2026-11-07 (the archive carries no commit metadata) |
+| [s3lfcod3r/SelfBike](https://github.com/s3lfcod3r/SelfBike) | Browser feature comparison | [Proprietary](https://github.com/s3lfcod3r/SelfBike/blob/main/LICENSE), research only | README and release notes reviewed 2026-12-12 |
 
 ## How each source relates to this repository
 
@@ -78,6 +79,24 @@ present in this repository:
   open-source license is asserted for Bosch's help-center content. The
   official page remains authoritative; the Workshop also links to it and can
   import a user-supplied official catalog.
+
+### Feature comparison
+
+The [SelfBike feature list](https://github.com/s3lfcod3r/SelfBike#readme)
+and [release notes](https://github.com/s3lfcod3r/SelfBike/blob/main/CHANGELOG.md)
+informed the BES3 browser feature review for Workshop 0.60.0 and 0.61.0. SelfBike has a
+[proprietary license](https://github.com/s3lfcod3r/SelfBike/blob/main/LICENSE).
+Workshop uses independent implementations and its existing registry, protocol
+helpers and report engine. No SelfBike code, assets, translations, fault
+catalogs or device data were imported.
+
+The [BES3 reader registry](https://github.com/rweijnen/bosch-bes3-reader/blob/main/src/address-registry.json)
+identifies per-pack charging and light reserve flags as Boolean readings
+(196/708 and 201/713). Workshop uses the existing CC BY 4.0 registry and
+decoder. The same source leaves the second battery thermal duration (669)
+and ride statistics reset (4237) unconfirmed. The [transport map](https://autotek.nz/e-bike/notes/bosch-bes3-transport-surface/)
+also lists the reset address but does not establish a payload or verification
+procedure. Workshop does not infer either from a register name.
 
 ### Local additions (not upstream)
 

@@ -7,19 +7,23 @@
   'use strict';
 
   const C = {
-    ink: [0, 0, 0], ink2: [70, 72, 76], ink3: [125, 128, 133], muted: [170, 173, 178],
-    card: [246, 246, 246], line: [215, 216, 218], ok: [0, 136, 74], warn: [237, 140, 0], bad: [226, 0, 21],
+    ink: [0, 0, 0], ink2: [49, 68, 80], ink3: [77, 97, 111], muted: [91, 109, 121],
+    slate: [23, 45, 64], teal: [0, 108, 104], mint: [42, 184, 164],
+    card: [241, 246, 248], line: [202, 217, 223], ok: [0, 119, 81], warn: [164, 87, 0], bad: [186, 36, 57],
     link: [0, 98, 168], white: [255, 255, 255],
   };
   // Clean generic accent stripe (slate → workshop teal)
-  const STRIPE = [[24, 34, 44], [15, 106, 102], [20, 138, 132]];
-  // Bike graphic: frame dark blue → teal, multi-coloured wheels
+  const STRIPE = [C.slate, C.teal, C.mint];
+  // Share the frame and battery coordinates with the overview SVG.
   const GEO = {
     bb: [138, 122],
-    tubes: [[[70, 118], [138, 122]], [[70, 118], [120, 58]], [[138, 122], [120, 58]], [[120, 58], [226, 56]],
-      [[138, 122], [232, 74]], [[226, 56], [232, 74]], [[232, 74], [260, 118]], [[120, 58], [116, 44]], [[104, 42], [128, 42]],
-      [[226, 56], [222, 38]], [[212, 36], [236, 34]]],
-    batt: [[150, 110], [212, 82]],
+    tubes: [
+      [[70, 118], [138, 122]], [[70, 118], [122, 70]], [[138, 122], [122, 70]],
+      [[122, 70], [224, 48]], [[138, 122], [232, 68]], [[224, 48], [232, 68]],
+      [[232, 68], [260, 118]], [[122, 70], [113, 41]], [[100, 39], [127, 41]],
+      [[224, 48], [218, 33]], [[218, 33], [237, 26]], [[237, 26], [248, 26]],
+    ],
+    batt: [[154, 113], [215, 78]],
   };
   window.Bes3BikeGeometry = GEO;
   const PAGE_W = 210; const PAGE_H = 297; const M = 14; const CW = PAGE_W - 2 * M;
@@ -319,11 +323,11 @@
     function wordmark(xr, y) {
       font(doc, 13, 'normal', C.ink3); const w2 = doc.getTextWidth('Workshop');
       doc.text('Workshop', xr, y, { align: 'right' });
-      font(doc, 13, 'bold', C.ink); doc.text('BES3', xr - w2 - 1.6, y, { align: 'right' });
+      font(doc, 13, 'bold', C.teal); doc.text('BES3', xr - w2 - 1.6, y, { align: 'right' });
     }
     function header() {
       stripe(6, 1.6);
-      font(doc, 21, 'bold', C.ink); doc.text('eBike Report', M, 20.5);
+      font(doc, 21, 'bold', C.slate); doc.text('eBike Report', M, 20.5);
       font(doc, 15, 'normal', C.ink); doc.text(d.brand || 'Bosch Smart System', M, 29);
       wordmark(PAGE_W - M, 19);
       const demoData = d.simulated === true || d.source === 'demo';
@@ -358,7 +362,7 @@
       { label: 'github.com/radiohound/bosch-smart-system-ble', url: 'https://github.com/radiohound/bosch-smart-system-ble' },
       { label: 'github.com/revlat/bes3-analyzer', url: 'https://github.com/revlat/bes3-analyzer/tree/main' },
     ];
-    function h1(t, y) { font(doc, 15.5, 'bold', C.ink); doc.text(t, M, y); return y + 5.5; }
+    function h1(t, y) { font(doc, 15.5, 'bold', C.teal); doc.text(t, M, y); return y + 5.5; }
     function badge(x, y, kind) {
       // kind: 'ok' | 'warn' | 'bad'
       fill(doc, kind === 'ok' ? C.ok : kind === 'bad' ? C.bad : C.warn); doc.circle(x, y, 2.7, 'F');
@@ -387,24 +391,45 @@
     function bike(x, y, w) {
       const s = w / 330;
       const P = (px, py) => [x + px * s, y + py * s];
-      const wheelCol = [125, 132, 140];
-      const frameCol = [28, 34, 42];
-      const accentCol = [15, 106, 102];
-      // Clean solid wheels with subtle inner rim
-      stroke(doc, wheelCol); doc.setLineWidth(8.5 * s);
-      const w1 = P(70, 118); const w2 = P(260, 118);
-      doc.circle(w1[0], w1[1], 50 * s, 'S');
-      doc.circle(w2[0], w2[1], 50 * s, 'S');
-      stroke(doc, [210, 214, 218]); doc.setLineWidth(2 * s);
-      doc.circle(w1[0], w1[1], 42 * s, 'S');
-      doc.circle(w2[0], w2[1], 42 * s, 'S');
-      doc.setLineCap('round'); doc.setLineJoin('round');
-      const seg = (a, b, c, lw = 7.5) => { stroke(doc, c); doc.setLineWidth(lw * s); const p = P(...a); const q = P(...b); doc.line(p[0], p[1], q[0], q[1]); };
-      GEO.tubes.forEach(([a, b]) => seg(a, b, frameCol));
-      seg(GEO.batt[0], GEO.batt[1], accentCol, 13.5);
-      fill(doc, frameCol); const hub = P(...GEO.bb); doc.circle(hub[0], hub[1], 13 * s, 'F');
-      fill(doc, accentCol); doc.circle(hub[0], hub[1], 5.5 * s, 'F');
-      fill(doc, frameCol); doc.circle(w1[0], w1[1], 6 * s, 'F'); doc.circle(w2[0], w2[1], 6 * s, 'F');
+      const seg = (a, b, c, width) => {
+        stroke(doc, c); doc.setLineWidth(width * s);
+        doc.line(...P(...a), ...P(...b));
+      };
+      const disc = (center, radius, c, width = 0) => {
+        if (width) { stroke(doc, c); doc.setLineWidth(width * s); }
+        else fill(doc, c);
+        doc.circle(...P(...center), radius * s, width ? 'S' : 'F');
+      };
+      doc.setLineCap('round');
+      const hubs = [[70, 118], [260, 118]];
+      for (const [cx, cy] of hubs) {
+        for (let i = 0; i < 8; i++) {
+          const angle = i * Math.PI / 8;
+          const dx = 43 * Math.cos(angle); const dy = 43 * Math.sin(angle);
+          seg([cx - dx, cy - dy], [cx + dx, cy + dy], C.line, 1);
+        }
+        disc([cx, cy], 43, C.muted, 2);
+        disc([cx, cy], 50, C.slate, 8);
+        disc([cx, cy], 11, C.line, 3);
+      }
+      // Chain, frame, suspension fork and integrated battery.
+      seg([70, 111], [138, 110], C.muted, 2);
+      seg([70, 125], [138, 134], C.muted, 2);
+      GEO.tubes.forEach(([a, b]) => seg(a, b, C.slate, 6));
+      seg([100, 39], [111, 40], C.slate, 9);
+      seg([244, 89], [257, 113], C.teal, 9);
+      seg([122, 70], [224, 48], C.teal, 8);
+      seg(...GEO.batt, C.teal, 15);
+      seg([162, 105], [199, 84], C.mint, 3);
+      for (const hub of hubs) {
+        disc(hub, 6, C.slate);
+        disc(hub, 2.5, C.mint);
+      }
+      disc(GEO.bb, 14, C.slate);
+      disc(GEO.bb, 9, C.teal);
+      disc(GEO.bb, 4, C.white);
+      seg(GEO.bb, [151, 139], C.ink3, 4);
+      seg([145, 139], [158, 139], C.slate, 4);
       doc.setLineCap('butt');
     }
 
@@ -755,10 +780,10 @@
     const rows = d.modes.filter((m) => m.udam);
     const tH = 11 + Math.max(1, rows.length) * 4.6 + 4;
     card(M, y, CW, tH);
-    const cx = [M + 4, M + 110, M + 128, M + 150, M + 166, PAGE_W - M - 4];
+    const cx = [M + 4, M + 57, M + 74, M + 96, M + 117, M + 134, M + 154, PAGE_W - M - 4];
     font(doc, 8.6, 'normal', C.ink);
     doc.text('Name', cx[0], y + 6.5);
-    ['Max. torque', 'Assist', 'Max. speed', 'Dynamics', 'Power'].forEach((t, i) => { font(doc, 7, 'normal', C.ink2); doc.text(t, cx[i + 1], y + 6.5, { align: 'right' }); });
+    ['Max. torque', 'Assist', 'Max. speed', 'Dynamics', 'Power', 'Traction', 'Tensioner'].forEach((t, i) => { font(doc, 7, 'normal', C.ink2); doc.text(t, cx[i + 1], y + 6.5, { align: 'right' }); });
     rows.forEach((m, i) => {
       const yy = y + 12.5 + i * 4.6;
       const u = m.udam;
@@ -766,10 +791,13 @@
       // report can be matched with the dashboard.
       const modeCol = hexToRgb(m.color);
       fill(doc, modeCol); doc.roundedRect(cx[0], yy - 2.7, 2.7, 2.7, 0.6, 0.6, 'F');
-      font(doc, 8.6, 'bold', C.ink); doc.text(String(m.name), cx[0] + 4.4, yy);
+      font(doc, 8.6, 'bold', C.ink); doc.text(doc.splitTextToSize(String(m.name), 29)[0] || '', cx[0] + 4.4, yy);
       [u.maximumMotorTorque != null ? `${u.maximumMotorTorque} Nm` : '–', u.assistLevel != null ? `${u.assistLevel} %` : '–',
         u.maximumBikeSpeed != null ? `${NF0.format(u.maximumBikeSpeed / 100)} km/h` : '–', u.accelerationResponse != null ? `${u.accelerationResponse} %` : '–',
-        u.maximumMotorPower != null ? `${u.maximumMotorPower} W` : '–'].forEach((v, k) => doc.text(v, cx[k + 1], yy, { align: 'right' }));
+        u.maximumMotorPower != null ? `${u.maximumMotorPower} W` : '–',
+        Number.isInteger(u.tractionControl) ? String(u.tractionControl) : '-',
+        typeof u.driveTrainTensioner === 'boolean' ? (u.driveTrainTensioner ? 'On' : 'Off') : '-'
+      ].forEach((v, k) => doc.text(v, cx[k + 1], yy, { align: 'right' }));
     });
     if (!rows.length) { font(doc, 8.6, 'normal', C.ink3); doc.text('No mode values read', cx[0], y + 12.5); }
     y += tH;

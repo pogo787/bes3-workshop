@@ -783,10 +783,10 @@ check('source: one distinct evidence chip per Configuration card (source check)'
   assert(/function cardChip\s*\(/.test(ui), 'cardChip helper present');
   assert(ui.includes('CARD_EVIDENCE_OP'), 'the per-card evidence map is defined');
   assert(/POLICY\.describeOp\(/.test(ui), 'the chip reads describeOp');
-  for (const key of ['light', 'service', 'ports', 'id', 'lab']) {
+  for (const key of ['light', 'service', 'ports', 'id', 'preferences', 'lab']) {
     assert(ui.includes("cardChip('" + key + "')"), 'one chip for the ' + key + ' card');
   }
-  eq((ui.match(/cardChip\('/g) || []).length, 5, 'exactly five card chips');
+  eq((ui.match(/cardChip\('/g) || []).length, 6, 'exactly six card chips');
   assert(ui.includes('Mixed evidence') && ui.includes('Observed working') && ui.includes('Untested'), 'labels reflect different evidence levels');
   eq((ui.match(/chipsRow\(opChip\('/g) || []).length, 1, 'only the Session Log keeps a control-level chip');
 });
@@ -836,7 +836,7 @@ check('source: one distinct warning chip per card, no per-option chips (source c
   const ui = readFileSync(path.join(repo, 'web', 'workshop', 'ui.js'), 'utf8');
   assert(ui.includes("const experimentalChip = () => chip('Experimental', 'chip--warn')"), 'the generic helper remains for the Session Log');
   eq((ui.match(/experimentalChip\(\)/g) || []).length, 1, 'the generic Experimental chip is used only outside Configuration');
-  eq((ui.match(/cardChip\('/g) || []).length, 5, 'one distinct chip on each of the five cards');
+  eq((ui.match(/cardChip\('/g) || []).length, 6, 'one distinct chip on each of the six cards');
   assert(!ui.includes('<span class="chip chip--warn">Experimental</span>'), 'no inline Experimental chips remain');
   assert(ui.includes("id=\"advTitle\">Write Lab ${cardChip('lab')}"), 'the Write Lab header carries its card chip');
   assert(!ui.includes('Write Lab (experimental)'), 'Write Lab title is plain');
@@ -1206,7 +1206,7 @@ check('source: the generated Write Lab tier list matches the policy (source chec
 // unapplied row so a later retry asks again.
 check('source: the Write Lab typed register name is a batch gate (source check)', () => {
   const ui = readFileSync(path.join(repo, 'web', 'workshop', 'ui.js'), 'utf8');
-  const fn = ui.slice(ui.indexOf('async function applyGenericWrite'), ui.indexOf('async function applyService'));
+  const fn = ui.slice(ui.indexOf('function genericStep('), ui.indexOf('async function applyService'));
   assert(fn.includes("typedName: '', unreadable"), 'staging never carries a typed name');
   assert(fn.includes("stageSteps('lab', [step])"), 'the Write Lab stages its step');
   const apply = ui.slice(ui.indexOf('async function applyPending'), ui.indexOf('async function runStepsModal'));
@@ -1455,13 +1455,13 @@ check('source: power ports reuse the generic writer and are marked untested (sou
   assert(/\.writer \{ display: grid; grid-template-columns: minmax\(0, 1fr\);/.test(css), 'Configure cards stack one after another');
   assert(css.includes('.wcard--collapse > summary.wcard__head'), 'the dropdown header is styled');
   // Every Configure card is a closed dropdown with persisted open state.
-  for (const id of ['lightCard', 'svcCard', 'portCard', 'idCard', 'advCard']) {
+  for (const id of ['lightCard', 'svcCard', 'portCard', 'idCard', 'preferences', 'advCard']) {
     assert(ui.includes(`id="${id}"`), id + ' is rendered');
     assert(new RegExp(`id="${id}"[^>]*\\$\\{draft\\.cards\\.`).test(ui), id + ' reads its open state from the draft');
   }
   assert(ui.includes("const CARD_IDS = {") && ui.includes('card.ontoggle = () =>'), 'all card toggles are bound');
   assert(ui.includes('resetCardState()'), 'the open state is cleared on a session change');
-  eq((ui.match(/<summary class="wcard__head"/g) || []).length, 5, 'five collapsible card headers');
+  eq((ui.match(/<summary class="wcard__head"/g) || []).length, 6, 'six collapsible card headers');
   eq(Object.keys(POLICY.OP).length, 8, 'no new policy operation was introduced');
   eq((engine.match(/const Writers = \{/g) || []).length, 1, 'the Writers object is unchanged in shape');
   assert(engine.includes('portActive(portName, on, owner)'), 'the dedicated boolean port writer is present');
@@ -1483,28 +1483,28 @@ check('source: Configuration tab name and homogeneous individual card icons (sou
   assert(/data-tab="write">Configuration</.test(html), 'the tab is labelled Configuration');
   assert(!/data-tab="write">Configure</.test(html), 'the old tab name is gone');
   assert(ui.includes('ICON.card = {'), 'one card-icon set is defined');
-  for (const key of ['light', 'service', 'ports', 'id', 'lab', 'pending']) {
+  for (const key of ['light', 'service', 'ports', 'id', 'preferences', 'lab', 'pending']) {
     assert(ui.includes('ICON.card.' + key), key + ' card has its own glyph');
   }
   for (const g of ['light: ICON.light', 'id: ICON.shield', 'lab: ICON.wrench']) {
     assert(ui.includes(g), 'existing glyph reused: ' + g);
   }
-  for (const key of ['service', 'ports']) {
+  for (const key of ['service', 'ports', 'preferences']) {
     const m = new RegExp(key + ": '(<svg[^']*?)'").exec(ui);
     assert(m && /stroke-width="1\.8"/.test(m[1]) && /stroke="currentColor"/.test(m[1]), key + ' glyph uses the shared line style');
   }
-  eq((ui.match(/wcard__icon--card/g) || []).length, 6, 'all six card icons use the homogeneous colour class');
+  eq((ui.match(/wcard__icon--card/g) || []).length, 7, 'all seven card icons use the homogeneous colour class');
   assert(!/wcard__icon--(beam|primary)/.test(ui), 'the mixed card icon colours are gone');
   assert(css.includes('.wcard__icon--card { background: var(--surface-2); color: var(--ink-2);'), 'one neutral tile/line colour is defined');
   // Exactly one evidence chip per card, in the header; no per-option chips.
   const summaries = [...ui.matchAll(/<summary\b[^>]*>([\s\S]*?)<\/summary>/g)].map((m) => m[1]);
-  assert(summaries.length >= 5, 'the card summaries are present');
+  assert(summaries.length >= 6, 'the card summaries are present');
   for (const body of summaries) {
     assert(!/chipsRow\(opChip\(/.test(body), 'no per-option evidence chip inside a card header');
   }
   assert(ui.includes("id=\"portTitle\">Power ports ${cardChip('ports')}"), 'the Power ports title carries its own chip');
   assert(!/Experimental · untested\.<\/p>/.test(ui), 'the Power ports subtitle does not repeat the chip');
-  eq((ui.match(/cardChip\('/g) || []).length, 5, 'one distinct chip per Configuration card');
+  eq((ui.match(/cardChip\('/g) || []).length, 6, 'one distinct chip per Configuration card');
   const subs = [...ui.matchAll(/class="wcard__sub">([^<]*)</g)].map((m) => m[1]);
   for (const s of subs) {
     assert(!/experimental|untested/i.test(s), 'subtitle carries facts only: ' + s);
@@ -2039,6 +2039,19 @@ if (W) {
     await W.startDemo();
     eq(W.isLive, true, 'demo is live-like');
     eq(W.sessionMode, 'demo', 'demo mode');
+    for (const [name, expected] of [
+      ['NUMBER_OF_FULL_CHARGE_CYCLES_ON_BIKE', 10.5],
+      ['NUMBER_OF_FULL_CHARGE_CYCLES_OFF_BIKE', 3],
+      ['DURATION_IN_THERMAL_PROTECTION', 120],
+      ['INSTANCE_CHARGING_ACTIVE', true],
+      ['INSTANCE_LIGHT_RESERVE_STATE', false],
+    ]) {
+      const read = await W.readKey('Battery', name);
+      eq(read.status, 'ok', name + ' responds to extended scan');
+      eq(read.value, expected, name + ' decoded in workshop units');
+    }
+    const events = await W.readKey('Battery', 'HARMFUL_EVENTS');
+    eq(events.value.deepDischargeCount, 1, 'extended read decodes the event counter');
     eq(W.experimentalEnabled, false, 'opt-in off');
     eq(W.canMutate, false, 'cannot mutate');
     const before = mutations;
@@ -3238,6 +3251,8 @@ if (W) {
           assistLevel: 100, accelerationResponse: 50, maximumBikeSpeed: 2500,
           maximumMotorTorque: '<img src=x onerror="globalThis.__xss=1">',
           maximumMotorPower: '<svg onload="globalThis.__xss=2"></svg>',
+          tractionControl: '<img src=x>',
+          driveTrainTensioner: '<svg onload="globalThis.__xss=3"></svg>',
         },
       }],
       issues: [{ component: 'DriveUnit', issueId: 1, timestamp: 1700000000, activationCount: 2 }],
@@ -3496,12 +3511,20 @@ if (W) {
       value: { holderReferenceText: 'DEMO-HOLDER-1234', serialHex: 'deadbeef', publicKeyHex: 'cafe' },
       hex: '0a 08 7f 21 05 00',
     };
+    W.state.values['DriveUnit.UNKNOWN_SCAN_FIELD'] = {
+      status: 'ok', display: 'opaque fixture', value: { opaque: true }, hex: '01 02',
+    };
     const plain = W.exportState();
     eq(plain.anonymized, false, 'the default export is not anonymised');
     const anon = W.exportState({ anonymize: true });
     eq(anon.anonymized, true, 'the export says it is anonymised');
     eq(anon.tool, 'BES3 Workshop', 'the tool name is kept');
     // The identifiers of the demo fixture are masked, the values stay usable.
+    const opaque = anon.values['DriveUnit.UNKNOWN_SCAN_FIELD'];
+    eq(opaque.hex, '', 'the scan bytes are withheld');
+    eq(opaque.value, null, 'the scan value is withheld');
+    assert(!JSON.stringify(anon).includes('opaque fixture'), 'scan display is withheld');
+    eq(plain.values['DriveUnit.UNKNOWN_SCAN_FIELD'].hex, '01 02', 'the original scan is intact');
     const serial = anon.values['DriveUnit.SERIAL_NUMBER'];
     assert(serial, 'the serial number register is still present');
     assert(/\*/.test(String(serial.display)), 'the serial number is masked: ' + serial.display);
@@ -4115,6 +4138,8 @@ check('source: the light theme, the modal focus and the re-read control (source 
     eq(mutations, before + 1, 'the rejected target sent no frame');
     const engine = readFileSync(path.join(repo, 'web', 'workshop', 'engine.js'), 'utf8');
     assert(engine.includes('(v) => v === on'), 'portActive expects the decoded boolean');
+    const source = readFileSync(path.join(repo, 'web', 'workshop', 'ui.js'), 'utf8');
+    assert(source.includes('if (!p.step.portLabel) p.step.run ='), 'Apply retains the dedicated port writer');
   });
 
   // The live runner and its suites must work end-to-end against the simulated
@@ -6167,7 +6192,7 @@ await checkAsync('Web Bluetooth MCSP: GATT writes are serialized, failures do no
   t._handleNotification(McspBle.encodeSegmentationFrame(1, true, Uint8Array.from([0x20, 0x00, 0x40, 0xaa, 0x03])));
   t._handleNotification(McspBle.encodeSegmentationFrame(1, true, Uint8Array.from([0x20, 0x00, 0x40, 0x81, 0x03])));
   await w;
-  await new Promise((r) => setTimeout(r, 20));
+  await t._txChain;
   eq(maxInFlight, 1, 'a register write and two peer responses never overlap');
   assert(sent.length >= 3, 'the write and both peer responses were sent');
 

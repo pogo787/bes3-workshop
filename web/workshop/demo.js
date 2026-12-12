@@ -30,6 +30,18 @@
 
   function createFakeTransport() {
     const store = new Map(Object.entries(DATA.payloads).map(([k, v]) => [Number(k), hexToBytes(v)]));
+    // Synthetic extended-diagnostics readings supplement the generated fixture.
+    for (const [name, rawValue] of [
+      ['NUMBER_OF_FULL_CHARGE_CYCLES_ON_BIKE', 105],
+      ['NUMBER_OF_FULL_CHARGE_CYCLES_OFF_BIKE', 30],
+      ['DURATION_IN_THERMAL_PROTECTION', 120],
+      ['INSTANCE_CHARGING_ACTIVE', 1],
+      ['INSTANCE_LIGHT_RESERVE_STATE', 0],
+      ['HARMFUL_EVENTS', 1],
+    ]) {
+      const address = A('Battery', name);
+      if (address != null) store.set(address, window.Bes3Workshop.util.encodeField1Varint(rawValue));
+    }
     // The demo accepts writes to the registers the address registry marks
     // writable, plus the two System ID registers the dedicated writer uses.
     const registry = (window.Bes3AddressRegistry && window.Bes3AddressRegistry.ADDRESS_REGISTRY)

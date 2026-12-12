@@ -26,6 +26,13 @@
 //   node tools/check-all.mjs
 //
 // Exit code 0 = no findings, 1 = at least one finding.
+import './check-battery.mjs';
+import './check-fault-guidance.mjs';
+import './check-diagnostic-scan.mjs';
+import './check-offline.mjs';
+import './check-snapshots.mjs';
+import './check-print-report.mjs';
+import './check-preferences.mjs';
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';

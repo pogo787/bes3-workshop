@@ -13,8 +13,9 @@ node tools/check-workshop-light.mjs
 echo '==> node tools/check-all.mjs'
 node tools/check-all.mjs
 
-echo '==> node tools/public-tree.mjs --out /tmp/bes3-public-check'
-find /tmp/bes3-public-check -depth -delete 2>/dev/null || true
-node tools/public-tree.mjs --out /tmp/bes3-public-check
+echo '==> Checking the public release tree'
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+node tools/public-tree.mjs --out "$work/public"
 
 echo 'ALL GATES PASSED'

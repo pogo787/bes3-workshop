@@ -137,19 +137,57 @@
     return { code: c, helpUrl, source: null, severity: null, title: '', description: '', measures: '' };
   }
 
+  // The reporting component is known even when the fault's cause is not.
+  // Keep the guidance separate from code-specific catalog entries.
+  function workshopGuidance(component) {
+    let measures;
+    switch (component) {
+      case 'Battery':
+      case 'Battery2':
+        measures = 'Record the charge level of this pack and whether the fault appeared while charging or riding.';
+        break;
+      case 'DriveUnit':
+        measures = 'Record the assist mode and whether assistance changed when the fault appeared.';
+        break;
+      case 'RemoteControl':
+      case 'HeadUnit':
+        measures = 'Record any message on the display and which controls were in use.';
+        break;
+      case 'ConnectModule':
+        measures = 'Compare the timestamp with connection or notification events in the paired app.';
+        break;
+      case 'AntiLockBrakeSystem':
+        measures = 'Record any ABS warning and share the code with a qualified workshop for assessment.';
+        break;
+      case 'GearShift':
+      case 'eShift':
+        measures = 'Record the selected gear and whether a shift was in progress.';
+        break;
+      default:
+        measures = 'Save the code, timestamp and occurrence count for a workshop assessment.';
+    }
+    return {
+      title: 'Uncatalogued fault',
+      description: 'The cause and severity are unknown. Check the code in the Bosch Help Center or load a matching catalog.',
+      measures,
+      source: 'Workshop guidance by reporting component',
+    };
+  }
+
   function enrich(issue) {
     const info = lookup(issue.issueId) || {};
+    const guidance = info.code && !info.source ? workshopGuidance(issue.component) : info;
     return {
       ...issue,
       code: info.code || null,
       componentDe: COMPONENT_DE[issue.component] || issue.component,
       severity: info.severity || null,
       severityDe: info.severity ? (SEVERITY_DE[info.severity] || info.severity) : null,
-      title: info.title || '',
-      description: info.description || '',
-      measures: info.measures || '',
+      title: guidance.title || '',
+      description: guidance.description || '',
+      measures: guidance.measures || '',
       helpUrl: info.helpUrl || null,
-      source: info.source || null,
+      source: guidance.source || null,
     };
   }
 

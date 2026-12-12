@@ -20,7 +20,11 @@
   // back to a neutral colour.
   const escColor = (v) => { const s = String(v == null ? '' : v).trim(); return /^#[0-9a-fA-F]{3,8}$/.test(s) ? s : 'var(--ink-3)'; };
   // A number for text output: no markup can survive it.
-  const escNum = (v, fallback = '–') => { const n = Number(v); return Number.isFinite(n) ? String(n) : fallback; };
+  const escNum = (v, fallback = '–') => {
+    if (v == null || v === '') return fallback;
+    const n = Number(v);
+    return Number.isFinite(n) ? String(n) : fallback;
+  };
 
   // The application version, declared on the write policy (POLICY.VERSION), the
   // single source of truth, mirrored by docs/CHANGELOG.md.
@@ -235,6 +239,12 @@
       soh: val('Battery.STATE_OF_HEALTH'),
       voltage: val('Battery.PRESENT_CELL_VOLTAGE'),
       cycles: val('Battery.NUMBER_OF_FULL_CHARGE_CYCLES'),
+      cyclesOnBike: val('Battery.NUMBER_OF_FULL_CHARGE_CYCLES_ON_BIKE'),
+      cyclesOffBike: val('Battery.NUMBER_OF_FULL_CHARGE_CYCLES_OFF_BIKE'),
+      thermalSeconds: val('Battery.DURATION_IN_THERMAL_PROTECTION'),
+      charging: val('Battery.INSTANCE_CHARGING_ACTIVE'),
+      lightReserve: val('Battery.INSTANCE_LIGHT_RESERVE_STATE'),
+      deepDischarges: ok('Battery.HARMFUL_EVENTS') ? V('Battery.HARMFUL_EVENTS').value?.deepDischargeCount : null,
       deliveredWh: val('Battery.DELIVERED_WH_OVER_LIFETIME'),
       totalEnergyWh: val('Battery.TOTAL_ENERGY'),
       remainingWh: val('Battery.REMAINING_ENERGY'),
@@ -283,6 +293,11 @@
         high: V('DriveUnit.HIGH_POWER_PORT_ACTIVE'),
       },
       battery2: S.components.Battery2 ? {
+        charging: val('Battery2.INSTANCE_CHARGING_ACTIVE'),
+        lightReserve: val('Battery2.INSTANCE_LIGHT_RESERVE_STATE'),
+        deepDischarges: ok('Battery2.HARMFUL_EVENTS') ? V('Battery2.HARMFUL_EVENTS').value?.deepDischargeCount : null,
+        cyclesOnBike: val('Battery2.NUMBER_OF_FULL_CHARGE_CYCLES_ON_BIKE'),
+        cyclesOffBike: val('Battery2.NUMBER_OF_FULL_CHARGE_CYCLES_OFF_BIKE'),
         soc: val('Battery2.STATE_OF_CHARGE'), soh: val('Battery2.STATE_OF_HEALTH'),
         cycles: val('Battery2.NUMBER_OF_FULL_CHARGE_CYCLES'), remainingWh: val('Battery2.REMAINING_ENERGY'),
       } : null,
@@ -339,6 +354,7 @@
     service: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M12 14v3l2 1"/></svg>',
     ports: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3v5M15 3v5"/><path d="M6 8h12v3a6 6 0 0 1-6 6 6 6 0 0 1-6-6V8z"/><path d="M12 17v4"/></svg>',
     id: ICON.shield,
+    preferences: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>',
     lab: ICON.wrench,
     pending: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/><path d="m14.5 16.5 1.5 1.5 3-3"/></svg>',
   };
@@ -413,6 +429,13 @@
   // ------------------------------------------------------------ chrome
   let tab = 'read';
   function setTab(t) {
+    if (tab === 'log' && t !== tab) {
+      const current = S.values;
+      const pausing = window.Bes3DiagnosticScan?.pauseActive(W);
+      if (pausing) return pausing.then(() => {
+        if (S.values === current && tab === 'log' && hasData()) setTab(t);
+      });
+    }
     tab = t;
     document.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === t ? 'page' : 'false'));
     ['read', 'write', 'report', 'log'].forEach((v) => { $(`view-${v}`).hidden = v !== t || !hasData(); });
@@ -595,6 +618,7 @@
     service: ['SERVICE_DUE'],
     ports: ['GENERIC_WRITE'],
     id: ['BIKE_ID'],
+    preferences: ['GENERIC_WRITE'],
     lab: ['GENERIC_WRITE'],
   });
   function cardChip(key) {
@@ -754,7 +778,9 @@
       <td><span class="mode-name"><i style="background:${escColor(m.color)}"></i>${esc(m.name)}</span></td>
       <td class="num">${escNum(m.udam.assistLevel)} %</td><td class="num">${escNum(m.udam.accelerationResponse)} %</td>
       <td class="num">${m.udam.maximumBikeSpeed != null ? NF1.format(m.udam.maximumBikeSpeed / 100) + ' km/h' : '–'}</td>
-      <td class="num">${escNum(m.udam.maximumMotorTorque)} Nm</td><td class="num">${escNum(m.udam.maximumMotorPower)} W</td></tr>`).join('');
+      <td class="num">${escNum(m.udam.maximumMotorTorque)} Nm</td><td class="num">${escNum(m.udam.maximumMotorPower)} W</td>
+      <td class="num">${escNum(m.udam.tractionControl)}</td>
+      <td>${m.udam.driveTrainTensioner === true ? 'On' : m.udam.driveTrainTensioner === false ? 'Off' : '–'}</td></tr>`).join('');
 
     el.innerHTML = `${connBanner()}
       ${bleLiveCard()}
@@ -788,6 +814,7 @@
         </div>
       </div>
 
+      <div id="batteryCheck"></div>
       <div class="section">
         <div class="section__head"><div><h2 class="section__title">Components</h2><p class="section__sub">Detected system components with part number and software version</p></div></div>
         <div class="grid grid--comp">${compCards}</div>
@@ -865,13 +892,14 @@
       </div>
 
       ${modeRows ? `<div class="section"><div class="section__head"><div><h2 class="section__title">Assistance modes</h2><p class="section__sub">Current parameters per mode</p></div></div>
-        <div class="card table-wrap"><table class="t"><thead><tr><th>Mode</th><th class="num">Assistance</th><th class="num">Dynamics</th><th class="num">Max. speed</th><th class="num">Max. torque</th><th class="num">Max. power</th></tr></thead><tbody>${modeRows}</tbody></table></div></div>` : ''}
+        <div class="card table-wrap"><table class="t"><thead><tr><th>Mode</th><th class="num">Assistance</th><th class="num">Dynamics</th><th class="num">Max. speed</th><th class="num">Max. torque</th><th class="num">Max. power</th><th class="num">Traction level</th><th>Tensioner</th></tr></thead><tbody>${modeRows}</tbody></table></div></div>` : ''}
 
       ${d.extraModes.length ? `<div class="section"><div class="section__head"><div><h2 class="section__title">Additional modes ${chip('Experimental', 'chip--warn', 'Read from REQUIRED_ASSIST_MODES_UPPER (0x183E) via GET_ASSIST_MODE_INFORMATION (0x108B). Not hardware-verified on all firmware versions.')}</h2><p class="section__sub">Modes installed on the bike but not in the active set — names and colours only, no ride statistics</p></div></div>
         <div class="card table-wrap"><table class="t"><thead><tr><th>Config ID</th><th>Name</th></tr></thead><tbody>${d.extraModes.map((m) => `<tr><td class="mono">${esc(m.configId || '–')}</td><td>${esc(m.nameShort || m.nameLong || '–')}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
 
 
     `;
+    if (window.Bes3BatteryCheck) $('batteryCheck').innerHTML = window.Bes3BatteryCheck.render(d, modes);
   }
 
   // ------------------------------------------------------------ WRITE view
@@ -889,9 +917,9 @@
   function portAddressLabel(t) { return t.address == null ? 'unknown' : '0x' + t.address.toString(16); }
   // Every Configuration card is a dropdown, closed by default. The open state is
   // kept here so a control that re-renders the view does not collapse its card.
-  const CARD_KEYS = ['light', 'service', 'ports', 'id', 'lab'];
-  const CARD_IDS = { lightCard: 'light', svcCard: 'service', portCard: 'ports', idCard: 'id', advCard: 'lab' };
-  const draft = { light: null, service: { option: 'year', date: '', km: '' }, ports: { LOW: 'unchanged', HIGH: 'unchanged' }, cards: { light: false, service: false, ports: false, id: false, lab: false }, advanced: { target: '', payload: '', search: '', components: null, rawOpen: false, cursor: -1, onlyRead: false } };
+  const CARD_KEYS = ['light', 'service', 'ports', 'id', 'preferences', 'lab'];
+  const CARD_IDS = { lightCard: 'light', svcCard: 'service', portCard: 'ports', idCard: 'id', preferences: 'preferences', advCard: 'lab' };
+  const draft = { light: null, service: { option: 'year', date: '', km: '' }, ports: { LOW: 'unchanged', HIGH: 'unchanged' }, cards: { light: false, service: false, ports: false, id: false, preferences: false, lab: false }, advanced: { target: '', payload: '', search: '', components: null, rawOpen: false, cursor: -1, onlyRead: false } };
   // Staged changes are UI state only. They are never sent until Apply, and a
   // session change clears them before the new session can be written.
   const pending = [];
@@ -1019,7 +1047,7 @@
       <header class="wcard__head">
         <span class="wcard__icon wcard__icon--card">${ICON.card.pending}</span>
         <div><h2 class="wcard__title" id="pendingTitle">Pending changes (${escNum(pending.length)})</h2>
-          <p class="wcard__sub">Nothing sent. Each write re-read; batch stops at first unverified step. No retry, no rollback.</p></div>
+          <p class="wcard__sub">Review the values below. Apply sends each change once and checks the result where possible.</p></div>
       </header>
       <div class="wcard__body">
         <div class="table-wrap"><table class="t">
@@ -1484,15 +1512,14 @@
     const modes = demo && demo.modes ? demo.modes : ['ok'];
     const current = demo && demo.mode ? demo.mode() : 'ok';
     const labels = {
-      ok: 'Writes succeed (the default)',
-      decline: 'The bike declines every write',
-      unchanged: 'The bike acknowledges but does not change the value',
-      noresponse: 'The bike never answers a write',
+      ok: 'Apply and verify',
+      decline: 'Decline the request',
+      unchanged: 'Acknowledge without applying',
+      noresponse: 'Simulate a timeout',
     };
-    return `<div class="notice">${ICON.info}<div><strong>Demo mode:</strong> All actions run against a simulated bike. Nothing is sent to a real eBike.</div></div>
-      <div class="form form--compact"><label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Simulated bike behaviour
+    return `<div class="form form--compact"><label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Simulated bike behaviour
         <select class="select" id="demoMode" style="max-width:320px">${modes.map((m) => `<option value="${esc(m)}" ${m === current ? 'selected' : ''}>${esc(labels[m] || m)}</option>`).join('')}</select></label>
-        <span class="field__hint">Demo only. The setting applies to the next write.</span></div>`;
+        <span class="field__hint">Choose how the simulator responds to the next change.</span></div>`;
   }
 
   function renderWrite() {
@@ -1545,8 +1572,8 @@
     const expOn = W.experimentalEnabled;
     const sessionOpen = live || S.demo;
     const authNotice = sessionOpen ? (expOn
-      ? `<div class="notice notice--ok">${ICON.check}<div><strong>Experimental writes enabled for this session.</strong></div></div>`
-      : `<div class="notice notice--warn" role="alert">${ICON.warn}<div><strong>Experimental writes are disabled.</strong> <button class="btn btn--primary btn--sm" data-act="expConsent">Enable experimental writes</button></div></div>`) : '';
+      ? `<div class="notice notice--ok">${ICON.check}<div><strong>Editing enabled for this session.</strong></div></div>`
+      : `<div class="notice notice--warn" role="alert">${ICON.warn}<div><strong>Read-only session.</strong> <button class="btn btn--primary btn--sm" data-act="expConsent">Enable experimental writes</button></div></div>`) : '';
 
     const filtered = writeLabFiltered();
     let advEntry = writeLabEntry();
@@ -1796,9 +1823,50 @@
             <button class="btn ${d.idConflict ? 'btn--primary' : 'btn--ghost'} btn--sm" data-act="idSyncRc" ${canEdit && duIdValid ? '' : 'disabled'}>Experimental: write drive-unit ID to control unit</button>
           </footer>
         </details>
+        <details class="card wcard wcard--full wcard--collapse" id="preferences" ${draft.cards.preferences ? 'open' : ''}>
+          <summary class="wcard__head" aria-labelledby="preferenceTitle">
+            <span class="wcard__icon wcard__icon--card">${ICON.card.preferences}</span>
+            <div><h2 class="wcard__title" id="preferenceTitle">Display and ride settings ${cardChip('preferences')}</h2>
+              <p class="wcard__sub">Start mode, language, units, clock and walk assist</p></div>
+          </summary>
+          <div class="wcard__body">
+            <p class="section__sub">Stage one setting at a time for review. The clock uses your computer time at staging. Available options depend on firmware.</p>
+            <div class="grid grid--2"></div>
+          </div>
+        </details>
         ${writeLabCard}
       </div>`;
     bindWrite();
+    const settings = $('preferences');
+    if (settings && window.Bes3Preferences) {
+      window.Bes3Preferences.mount(settings, genericTargets(), S.values, TR, W.util, canEdit && !lightActionBusy,
+        (selected) => {
+          if (!requireAuthorized() || W.busy || S.mode === 'reading') return;
+          const steps = selected.map(({ entry, prepared, label }) => {
+            const current = S.values[genericTargetKey(entry)];
+            const payload = POLICY.validateHexPayload(prepared.hex);
+            if (!payload.ok || current?.status !== 'ok') throw new Error(payload.error || 'Read this setting first.');
+            return genericStep(entry, payload, current.display, label, prepared.intended);
+          });
+          stageSteps('preferences', steps);
+        }, !!S.demo, (cards) => {
+          if (!requireAuthorized() || W.busy || S.mode === 'reading') return;
+          if (cards.ports) {
+            resetPortDraft();
+            Object.assign(draft.ports, cards.ports);
+          }
+          if (cards.light) {
+            draft.light = { ...lightDraftFromState(), config: cards.light, configTouched: true, touched: true };
+          }
+          if (cards.service) {
+            const { date, km } = cards.service;
+            draft.service = { option: 'custom', date: date ? localISODate(date) : '', km };
+          }
+          for (const key of Object.keys(cards)) draft.cards[key] = true;
+          renderWrite();
+          toast('Review and stage each restored form.');
+        });
+    }
   }
   function serviceValid(t) {
     const o = draft.service.option;
@@ -2042,6 +2110,16 @@
   // already have been read. The typed register name is attached at Apply, once
   // per batch, so the writer-boundary check still sees the exact target; the
   // raw re-read payload must match when the register is readable.
+  function genericStep(entry, payload, currentDisplay, label, intended) {
+    return {
+      label, bytes: payload.hex, op: 'GENERIC_WRITE',
+      component: entry.component, name: entry.name, address: entry.address,
+      typedName: '', unreadable: !entryReadable(entry),
+      intended, value: payload.hex, currentDisplay,
+      run: (owner) => W.Writers.generic(entry.component, entry.name, payload.bytes, owner),
+    };
+  }
+
   async function applyGenericWrite() {
     try {
       if (!requireAuthorized()) return;
@@ -2062,16 +2140,8 @@
       }
       const unreadable = !entryReadable(entry);
       const curText = cur && cur.display ? cur.display : (unreadable ? 'not readable' : 'not read');
-      const step = {
-        label: `Write raw payload to ${entry.component}.${entry.name}`,
-        bytes: v.hex,
-        op: 'GENERIC_WRITE', component: entry.component, name: entry.name, address: entry.address,
-        // The typed register name is attached at Apply, once per batch, so the
-        // engine's writer-boundary check still sees the exact target.
-        typedName: '', unreadable,
-        intended: `raw ${v.hex}`, value: v.hex, currentDisplay: curText,
-        run: (owner) => W.Writers.generic(entry.component, entry.name, v.bytes, owner),
-      };
+      const step = genericStep(entry, v, curText,
+        `Write raw payload to ${entry.component}.${entry.name}`, `raw ${v.hex}`);
       stageSteps('lab', [step]);
     } finally {
         renderWrite();
@@ -2403,7 +2473,8 @@
       }
       p.step.value = v.hex;
       p.step.bytes = v.hex;
-      p.step.run = (owner) => W.Writers.generic(p.component, p.name, v.bytes, owner);
+      // The port writer verifies the decoded boolean, including implicit false.
+      if (!p.step.portLabel) p.step.run = (owner) => W.Writers.generic(p.component, p.name, v.bytes, owner);
     }
     const risky = pending.filter((p) => p.risky);
     if (risky.length) {
@@ -2517,6 +2588,7 @@
     let results = [];
     let planError = null;
     try {
+      window.Bes3Snapshots?.beforeChange(anonymize => W.exportState({ anonymize }), toast);
       results = await W.runPlan(steps, ({ index, phase, result }) => {
         const li = lis()[index]; if (!li) return;
         if (phase === 'start') li.dataset.s = 'run';
@@ -2584,6 +2656,7 @@
       </div>
       <div class="report__preview" id="pdfPreview"><div class="report__empty">Generating preview …</div></div>
     </div>`;
+    window.Bes3PrintReport?.mount(el.querySelector('.form'), summary);
     $('rRef').oninput = (e) => { reportOpts.ref = e.target.value; };
     $('rNotes').oninput = (e) => { reportOpts.notes = e.target.value; };
     $('rAnon').onchange = (e) => { reportOpts.anonymize = e.target.checked; previewPdf(); };
@@ -2649,7 +2722,7 @@
         <p class="field__hint" style="margin:6px 0 0">Full JSON and debug log contain identifiers and raw payload bytes. "Anonymise identifiers" masks them, reduces probe rows and removes payload/read-back bytes. The anonymised JSON can still be opened.</p>
       </div>
       <div class="card table-wrap">${rows ? `<table class="t"><thead><tr><th>Time</th><th>Action</th><th>Sent</th><th>Before → After</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="muted" style="padding:8px 4px">No changes in this session yet.</p>'}</div>
-    </div>${renderLogHistory()}
+    </div><div id="diagnosticScan"></div>${renderLogHistory()}
     <div class="section">
       <details id="debugLogDetails" class="card" style="padding:0">
         <summary style="padding:var(--s4);cursor:pointer;font-weight:600;list-style:none;display:flex;align-items:center;gap:var(--s2)">${ICON.info} Debug log (protocol trace)</summary>
@@ -2659,6 +2732,8 @@
         </div>
       </details>
     </div>`;
+    window.Bes3Snapshots?.mount(el, { capture: anonymize => W.exportState({ anonymize }) });
+    window.Bes3DiagnosticScan?.mount($('diagnosticScan'), W, registryEntries());
     const anon = $('exportAnon');
     if (anon) anon.onchange = () => { exportOpts.anonymize = anon.checked; };
     const details = $('debugLogDetails');
@@ -2785,14 +2860,10 @@
   // memory for this page load only (see riskAccepted above).
   function riskWarning() {
     return modal({
-      title: 'BES3 Workshop — use at your own risk',
-      body: `<div class="notice notice--warn">${ICON.warn}<div><strong>Independent, unofficial tool.</strong> BES3 Workshop is not affiliated with, endorsed by, or supported by Bosch. It talks to your eBike using a protocol reverse-engineered from Bosch's own official software.</div></div>
-        <p>Connecting reads data; some actions can <strong>write</strong> settings. A write can change your bike's configuration or leave it in an unexpected state, and it may void your warranty.</p>
-        <ul>
-          <li>Only use this on <strong>your own bike</strong>.</li>
-          <li>Use is <strong>at your own risk</strong> and must be <strong>legal where you live</strong>.</li>
-          <li>Writes are experimental, staged for review, applied as one visible batch, never retried, and never rolled back.</li>
-        </ul>
+      title: 'Before you connect',
+      body: `<p>Use Workshop on your own bike, at your own risk, only if legal where you live.</p>
+        <p>Reconfiguring your bike may leave it in an unexpected state and may void your warranty. Experimental changes are staged for review and applied as one visible batch. The light switch acts immediately. Changes are never retried and never rolled back automatically.</p>
+        <p class="field__hint">Workshop uses a reverse-engineered protocol. It is not affiliated with, endorsed by, or supported by Bosch.</p>
         <label class="check" style="font-weight:600"><input type="checkbox" id="riskAccept"> I understand and accept these terms.</label>
         <p class="muted" style="font-size:var(--text-xs);margin-top:12px">${versionLabel()} · ${versionInfo().date}</p>`,
       actions: [
@@ -2818,8 +2889,7 @@
   function demoNotice() {
     return modal({
       title: 'Demo mode',
-      body: `<div class="notice">${ICON.info}<div><strong>Demo mode uses a simulated eBike.</strong> No USB device is opened and nothing is sent to real hardware — reads and writes run against synthetic data.</div></div>
-        <p>This is an experimental protocol-research tool, not affiliated with Bosch. Use is at your own risk.</p>`,
+      body: `<div class="notice">${ICON.info}<div><strong>Simulated eBike</strong><p>Try reading data and changing settings. No USB device is opened.</p></div></div>`,
       actions: [
         { label: 'Cancel', value: false, cls: 'btn--ghost' },
         { label: 'Start demo', value: true, cls: 'btn--primary' },
@@ -2833,13 +2903,8 @@
   function experimentalConfirm() {
     return modal({
       title: 'Enable experimental writes?',
-      body: `<div class="notice notice--warn">${ICON.warn}<div><strong>Experimental.</strong> Enabling this lets the Configuration controls request hardware-changing writes.</div></div>
-        <ul>
-          <li>Every staged change is shown with its <strong>register, old and new value, payload, tier and evidence</strong> before the batch is applied.</li>
-          <li><strong>Nothing is retried</strong> automatically.</li>
-          <li><strong>Nothing is rolled back</strong> if a change is unwanted.</li>
-        </ul>
-        <p>Authorization is session-only.</p>`,
+      body: `<p>Enable settings for this session. Every staged change is shown before you apply it. The light switch acts immediately.</p>
+        <p>Nothing is retried automatically. Nothing is rolled back.</p>`,
       actions: [
         { label: 'Cancel', value: false, cls: 'btn--ghost' },
         { label: 'Enable experimental writes', value: true, cls: 'btn--primary' },
@@ -3203,6 +3268,16 @@
     } catch (err) { modal({ title: 'Cannot read file', body: `<p>${esc(err.message)}</p>`, actions: [{ label: 'OK', value: true, cls: 'btn--primary' }] }); }
     e.target.value = '';
   };
+  window.Bes3Snapshots?.mount($('startSnapshots'), {
+    open(json) {
+      if (S.mode !== 'idle' || W.isLive) throw new Error('Close the current session first.');
+      if (!W.importWorkshop(json)) throw new Error('Choose a Workshop backup.');
+      onSessionChange();
+      tab = 'read';
+      render();
+      toast('Backup opened');
+    },
+  });
   $('catalogInput').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     try {

@@ -25,13 +25,33 @@ register, have checked the connected hardware, and are permitted under local law
 
 ## Features
 
+- **Battery check.** Overview estimates assisted range from remaining energy
+  and measured consumption. Quick scan adds charging and light reserve status
+  for each responding pack, deep discharges, on-bike and off-bike charge
+  cycles and primary pack thermal protection time.
+- **Extended diagnostics.** In Session Log, run Quick or Full on detected
+  components. Pause and resume as needed. Full covers eligible readable
+  registry entries, including entries without decoders. After a disconnect,
+  reconnect the same drive unit in the same tab to continue a matching plan.
+  Counts carry over, while the new snapshot contains only fresh reads.
+- **Backups.** Save a snapshot, compare two files or stored copies, or opt in
+  to automatic full backups before a batch in Session Log. The latest 20
+  copies live in IndexedDB. Download a full copy for settings recovery.
+  Open any saved copy offline from the start page. Under Configuration,
+  **Display and ride settings** can preselect supported settings from a full
+  backup of the same drive unit. Review and stage the desired changes.
+- **Reporting and offline use.** Diagnostic Report offers light or dark print summaries
+  and text downloads. Use **Save offline copy** in the footer on HTTPS or localhost.
+  Close all Workshop tabs to activate an updated offline copy.
+
 - **Overview.** Reads detected components (`DriveUnit`, `Battery`, `Battery2`,
   `RemoteControl`, `HeadUnit`, `ConnectModule`, `AntiLockBrakeSystem`, `eShift`,
   and wireless `MiniRemote` only when the `BRC3300` marker is present), battery
   State of Health, charge cycles, lifetime energy, per-mode ride statistics,
   fault memory with 6-digit hex codes, and the system configuration.
 - **Configuration.** Staged writes to the bike light registers, the service interval,
-  the two accessory power-port registers, the System ID, and a registry-bound
+  the two accessory power-port registers, the System ID, start mode, display
+  language, units, clock, walk assist and a registry-bound
   Write Lab. The power-port card is experimental and untested. Actions are staged in a
   `Pending changes` panel and applied as one visible batch; each write is re-read
   where the register is readable. The light on/off button is the one exception: it
@@ -166,6 +186,7 @@ verified commit refs and license detail.
 - **[`radiohound/bosch-smart-system-ble`](https://github.com/radiohound/bosch-smart-system-ble)** by **radiohound** — Smart System BLE/MCSP research, write-behavior and response-handling insights, and research informing verify-by-reread.
 - **[`revlat/bes3-analyzer`](https://github.com/revlat/bes3-analyzer/tree/main)** by **revlat** — CAN-bus datapoint analysis and cross-verification of light and service-interval addresses.
 - **[`bg443/BikeBridge`](https://codeberg.org/bg443/BikeBridge)** by **bg443** — Read-only research reference for Bosch BES3 BLE/MCSP segmentation, `MobileApp` peer request handling, registration ordering and assist-mode schemas. **GPL-3.0-or-later; no code copied.**
+- **[s3lfcod3r/SelfBike](https://github.com/s3lfcod3r/SelfBike)** by **s3lfcod3r** — Feature reference for BES3 diagnostics, backups and reporting. No code or assets copied.
 
 ## License
 

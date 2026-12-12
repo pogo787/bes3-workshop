@@ -1,0 +1,47 @@
+// Exercise the browser module with synthetic counters only.
+import assert from 'node:assert/strict';
+import '../web/workshop/battery-check.js';
+
+const { checkPack, estimate, render } = globalThis.Bes3BatteryCheck;
+const primary = { soc: 50, soh: 95, cycles: 0, remainingWh: 300 };
+const secondary = { soc: 19, soh: 79, cycles: 500, remainingWh: 60 };
+const modes = [
+  { distance: 30000, energy: 300 },
+  { distance: 10000, energy: 180 },
+  { distance: 50000, energy: null },
+  { distance: 0, energy: 120 },
+  { distance: 25000, energy: 0 },
+  { distance: -20, energy: 100 },
+];
+const packs = [checkPack(primary), checkPack(secondary)];
+assert.deepEqual(estimate(packs, modes), { km: 30, rate: 12, remaining: 360 });
+assert.equal(estimate(packs.slice(0, 1), modes).km, 25);
+assert.equal(estimate([checkPack({ remainingWh: 0 })], modes).km, 0);
+assert.ok(estimate([packs[0], checkPack({})], modes).reason);
+assert.ok(estimate(packs, modes.slice(2)).reason);
+assert.ok(estimate(packs, []).reason);
+assert.equal(packs[0].cycles, 0);
+assert.equal(packs[1].notes.length, 2);
+assert.deepEqual(checkPack({ soc: 20, soh: 80 }).notes, []);
+assert.equal(checkPack({ soc: 0, soh: 0 }).health, 0);
+assert.match(checkPack({ soc: 50, remainingWh: 0 }).notes.join(' '), /Repeat/);
+for (const value of [-1, Infinity, NaN, '<img src=x>']) {
+  const pack = checkPack({ remainingWh: value, soh: value, cycles: value });
+  assert.equal(pack.energy, null);
+  assert.equal(pack.health, null);
+  assert.equal(pack.cycles, null);
+}
+assert.equal(checkPack({ soh: 101 }).health, null);
+assert.equal(checkPack({}).deepDischarges, null);
+const flags = render({ ...primary, charging: false, lightReserve: true,
+  battery2: { ...secondary, charging: true, lightReserve: false } });
+assert.match(flags, /Charging<\/dt><dd>Inactive.*threshold<\/dt><dd>Reached.*Battery 2.*Charging<\/dt><dd>Active.*threshold<\/dt><dd>Not reached/s);
+assert.doesNotMatch(render({ charging: 'false', lightReserve: 1 }), /Charging|Light reserve threshold/);
+assert.equal(checkPack({ deepDischarges: -1 }).deepDischarges, null);
+assert.match(render({ ...primary, battery2: { ...secondary, deepDischarges: 0 } }), /Deep discharges<\/dt><dd>0<\/dd>/);
+assert.match(render({ ...primary, thermalSeconds: 0, cyclesOnBike: 12 }), /Thermal protection<\/dt><dd>0 s/);
+const html = render({ ...primary, battery2: secondary, modes });
+assert.match(html, /Battery 2/);
+assert.match(html, /30 km/);
+assert.doesNotMatch(render({ soh: '<img src=x>' }), /<img|NaN|Infinity|Battery 2/);
+console.log('Battery check and assisted range fixtures passed.');
