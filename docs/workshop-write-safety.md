@@ -10,12 +10,10 @@ The engine (`web/workshop/engine.js`) enforces it at execution time, and the UI
 
 ## Scope
 
-- Applies to the Workshop only. The Classic Reader (`index.html`, `web/app.js`)
-  was a separate application with its own safety model; it was removed in 0.5.0
-  and this document makes no read-only claim about its historical behavior.
-- Reading is never restricted.
-- No hardware-changing action is issued unless a live connection (USB) or the
-  simulated demo bike is present **and** the session opt-in is enabled.
+- Reading does not require experimental write consent.
+- Editing requires session consent and either a USB or Bluetooth MCSP
+  connection, or the simulated bike. Live Data BLE and saved readouts are
+  read-only. Demo actions affect simulated state only.
 
 ## Action to write matrix
 
@@ -30,6 +28,7 @@ The engine (`web/workshop/engine.js`) enforces it at execution time, and the UI
 | Enable / disable High Power Port | `DriveUnit.HIGH_POWER_PORT_ACTIVE` (0x1832) | same conditions as the Low Power Port; only the changed ports are staged |
 | Set/clear service interval | `RemoteControl.SERVICE_DUE` | explicit target |
 | Sync System ID | `RemoteControl.BIKE_ID` (0x2184) | explicit action; current drive-unit ID readable |
+| Display and ride settings | `DriveUnit.START_ASSIST_MODE_CONFIGURATION`, `RemoteControl.LANGUAGE`, `RemoteControl.UNITS`, `RemoteControl.TIME`, `DriveUnit.WALK_ASSIST_CONFIGURATION` | supported selection, successful current read and validated payload. The guided editor stages a registry-bound step for each selected setting. |
 | Clear fault memory | `EXECUTE_INFORMATION_MANAGER_COMMAND*` RPCs | demo only; live is temporarily unavailable (see below) |
 | Write Lab write | a single `src/address-registry` entry with a non-blocked `POLICY.genericTier` (never a free-form address) | Write Lab consent given for this session, the register read first when readable, valid hex payload ≤64 bytes, and — for a `high-impact` or `registry-readonly` register — the full `Component.NAME` typed per write |
 
@@ -60,20 +59,17 @@ built as `field 1 varint = round(input × 10)`; that scaling and the register's
 electrical meaning are not independently established. The operation carries the
 `known-issue` evidence label.
 
-**Power ports are experimental and untested.** The two port registers are
-listed in the address registry with kind `unknown` and no confirmed encoding.
-The Workshop writes `08 01` to enable and `08 00` to disable as an unverified
-assumption; these bytes are shown in the staged row. The card adds no new
-policy operation and no new engine writer: each changed port is a registry-bound
-`GENERIC_WRITE` step. Both registers are deliberately **normal-tier**
-(`NORMAL_TIER_OVERRIDE`), so — like the light and service controls — the staged
-batch needs no typed register-name confirmation; the one-shot grant, single
-write and independent read-back still apply. The Write Lab keeps the typed-name
-gate for every other `PORT` register. A port whose freshly read payload already
-equals the requested payload is not staged, and a value that was not read
-successfully is never guessed as off. A matching read-back does not prove that a
-port is physically enabled, that an accessory is wired correctly, or that the
-setting persists after a restart. No hardware validation has been performed.
+**Power ports.** The current Workshop registry models both ports as Boolean.
+Each changed port is a normal-tier `GENERIC_WRITE` step. The dedicated
+`Writers.portActive` helper accepts only the two named ports and a Boolean
+value. It sends `08 01` for on or `08 00` for off and checks the decoded
+read-back. A successful empty proto3 response represents off. A failed or
+truncated response cannot confirm it.
+
+The tool skips unchanged settings. The normal-tier override removes the
+typed-name requirement for these two entries only. Each still needs its own
+grant and independent read-back. Physical port output, accessory wiring and
+persistence remain unverified. See the [upstream comparison](upstream-review.md).
 
 ## Unknown / unread values
 
@@ -113,10 +109,10 @@ Authorization (`canWrite`) is necessary but not sufficient for a live write.
 The user approves a visible **batch**; the engine still issues one one-shot
 grant per write. Experimental opt-in is **not** approval.
 
-- Configure actions (light, service interval, System ID, light toggle and the
-  Write Lab) add rows to a `Pending changes` panel. Each row shows the register,
-  decoded old → new value, exact payload, tier and evidence. Staging sends no
-  frame.
+- Guided settings and Write Lab stage rows in **Pending changes**. Each row
+  shows the register, old and new values, tier and evidence. **Technical
+  details** shows the address and payload. Staging sends no write.
+  **Toggle light** uses its own immediate flow.
 - One `Apply N changes` action sends the visible rows in order. It revalidates
   raw payloads, asks the typed gate once for all risky rows, requires the lamp
   safety checkbox for a light change that keeps or turns the output available,
@@ -130,6 +126,10 @@ grant per write. Experimental opt-in is **not** approval.
   remaining steps; the engine still treats the current step as already approved
   and never retries it. Applied rows leave the panel; unapplied rows stay
   visible for a deliberate retry or discard.
+- A non-applied step normally stops the plan. Independent steps prepared by
+  the light and power-port cards set `continueOnFailure`, so later approved
+  rows may still run. The immediate light-off sequence stops if its first
+  step fails. No step is automatically retried or rolled back.
 - **Fail closed.** If approval is required but no handler is supplied, or the
   handler resolves anything other than `true`, that step and all later steps
   send nothing. The batch handler returns the same decision for every step and
@@ -209,15 +209,12 @@ registry. Review staged rows together before applying them. The Workshop
 reads back readable registers and never automatically retries or rolls back
 a write.
 
-- **Write Lab controls.** Component filter chips, a live search field, a
-  register result list, the selected register, the current value and registry
-  kind, a kind-matched value editor, a collapsible "Raw payload (hex)" section
-  (collapsed by default) and exactly one Write button are always present.
-- **Component chips and search.** Chips list every component with writable,
-  non-blocked registry entries. The filter is single-select; clicking the active
-  chip again clears it and shows all components. The search field filters by
-  label, registry name and address text as you type, updating only the result
-  list so the field keeps focus.
+- **Write Lab controls.** Filter by component, search by multiple words or
+  address and star registers for the current session. Favorites store no
+  payloads. The value editor follows the selected register kind. The raw
+  hex editor accepts up to 64 bytes.
+- **Staging.** The **Write register** button prepares a pending change.
+  Review the row and use Apply to authorize the batch.
 - **Register result list.** Every match shows `Label — Component.NAME (0xADDR)`
   and marks high-impact registers. Arrow Up/Down moves the highlight; Enter or a
   click selects. A no-match message replaces the list when nothing matches. The

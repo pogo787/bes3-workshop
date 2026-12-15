@@ -6,19 +6,36 @@ Open `index.html` in **Chrome** or **Edge** on Windows, macOS or Linux (`file://
 
 ---
 
-## Sections Overview
+## How the application fits together
 
-| Section | Purpose |
-|---|---|
-| **Readout** | Displays eBike model & speed class, odometer, Battery 1 & Battery 2 (DualBattery / PowerMore) state of charge, battery health (SoH), charge cycles, service interval status, bike light status, fault memory entries, detected hardware components, ride statistics per assistance mode, full system configuration, and active assistance mode parameters (`UDAM`). |
-| **Write** | **Bike Light** (enable/disable light output, write the `BIKE_LIGHT_POWER` register with Workshop input bounds `1.0–18.0` in `0.1` steps — the scaling and electrical meaning are unverified and the operation is marked `known-issue`, configure startup behavior, and a direct **Toggle light** button that turns the light on with a single `BIKE_LIGHT` write or off via an availability bounce), **Power Ports** (experimental and untested: enable/disable `LOW_POWER_PORT_ACTIVE` / `HIGH_POWER_PORT_ACTIVE` with a read-only state refresh, unchanged ports are never written), **Service Interval** (set reminder in 1 year, after +1,500 km, custom date/km, or clear reminder), and **ID Conflict & System ID Sync** (compare and synchronize `BIKE_ID` between drive unit and control unit), and the **Write Lab**: a registry-bound generic writer that writes one raw payload to one registry register at a time (component filter, live search, a value editor matched to the register kind, an optional raw hex payload). Write tools stage their rows in a `Pending changes` panel; one `Apply N changes` action sends the visible batch in order, and each write is re-read when the register is readable. The Toggle light button is the one deliberate exception: it writes immediately, but keeps the same gates, audit log and independent read-back (see the write-safety doc). High-impact and read-only tiers require typing every full register name once per Apply batch. The gates are described in [`docs/workshop-write-safety.md`](docs/workshop-write-safety.md) and mapped in [`docs/write-path-map.md`](docs/write-path-map.md). |
-| **Report** | Preview and download an A4 PDF in English or German. The full report includes findings, ride statistics, components, batteries, configuration and assistance parameters. Anonymisation hides identifiers, reference and notes by default. |
-| **Connection doctor** | Read-only checklist shown after a failed USB connect. It classifies the error the browser returned, offers the Linux `108c` udev rule and Windows Zadig/WinUSB steps as copyable text, and never opens a device or sends a frame. |
-| **Log & Debug** | Review the write audit and inspect up to 4,000 recent events. Filter by outcome, open a linked operation or pause the display. Redacted issue files reopen in the viewer without connecting. Full logs and readouts may contain identifiers and raw bytes. |
+Start with the [demo walkthrough](README.md#quick-start). The four tabs
+share one session. English is the default, with German translations in
+`web/workshop/locale.js`. The report can use a separate language.
 
-**Try the simulated demo** runs against a simulated eBike (anonymised dataset in `web/workshop/demo-data.js`); **open a saved readout (.json)** loads exports.
+| Area | Entry points under `web/workshop/` | Responsibility |
+| --- | --- | --- |
+| Readout | `engine.js`, `diagnostic-scan.js`, `battery-check.js`, `snapshots.js` | Read registered values, show data coverage and findings, compare saved readouts. |
+| Write | `ui.js`, `preferences.js`, `write-policy.js`, `write-review.js` | Prepare changes, authorize a batch and show results. The engine enforces each grant. |
+| Report | `report-view.js`, `report-pdf.js`, `print-report.js` | Manage the private draft, render the full A4 PDF and create short summaries. |
+| Log & Debug | `trace-view.js`, `trace-analysis.js`, `../debug-log.js` | Record events, redact issue files and replay or compare traces offline. |
 
-Use the globe to change the interface language. In Write, select a tool in the sidebar or the phone picker. Check the pending count before applying a batch. For details on the register audit, see the [upstream review](docs/upstream-review.md).
+`web/workshop/demo.js` provides the simulated transport. A saved readout
+opens in file mode. For an optional command-line reader, see
+[`node/cli.js`](node/cli.js). Its dependencies are separate from the browser app.
+
+## Trace analysis
+
+Replay advances four events per second in recorded order. The displayed
+timestamps retain their original spacing. Replay sends no device traffic.
+Selecting an operation hides the comparison column because operation IDs
+belong to one trace. Otherwise the same filters apply to both traces.
+
+The median and nearest-rank 95th percentile use successful and declined
+read, verification, write and RPC replies with valid durations. Timeouts
+count as problems. A total write duration after verification is excluded
+to avoid counting the same transaction twice.
+
+## Reading the summary
 
 **Range planner** uses remaining energy across all detected packs and divides it by recorded consumption. The historical average uses the sum of paired energy readings divided by the corresponding total distance. Individual options require an active mode with both counters. The reserve slider withholds a percentage of the remaining watt-hours for this estimate only. It never changes battery settings or the report.
 
@@ -51,11 +68,45 @@ in. Browser persistence and the download are best effort. A backup can
 include serial numbers and raw data. Removing the offline app cache leaves
 saved snapshots available.
 
+## Selected write datapoints
+
+| Feature | Component & datapoint | Address | Payload written by the Workshop |
+| --- | --- | --- | --- |
+| Bike light installed | `DriveUnit.BIKE_LIGHT_AVAILABLE` | `0x1820` | `08 01` = enabled, `08 00` = disabled. An empty successful response also means disabled. |
+| Light startup config | `DriveUnit.BIKE_LIGHT_CONFIGURATION` | `0x1821` | The editor offers modes 1–3. `08 02` selects mode 2. |
+| Light power register | `DriveUnit.BIKE_LIGHT_POWER` | `0x1822` | Field 1 varint = `round(input × 10)`. The Workshop bounds input to 1.0–18.0 in 0.1 steps. **The ×10 scaling and the register's electrical meaning are not independently verified.** The operation is marked `known-issue`: writes were acknowledged and read back on tested bikes without an observed change in lamp output. |
+| Light switch | `DriveUnit.BIKE_LIGHT` | `0x181c` | `08 01` = on. Turn-off uses an availability bounce (`BIKE_LIGHT_AVAILABLE` false → true) as a workaround for firmware that ignores a direct off command. |
+| Service interval | `RemoteControl.SERVICE_DUE` | `0x2185` | `{1: Timestamp{1: sint64 seconds}, 2: uint32 meters}`, empty = cleared |
+| System ID sync | `RemoteControl.BIKE_ID` | `0x2184` | `0a 12 0a 10 <16-byte UUID>` (matched against `DriveUnit.BIKE_ID` `0x182c`) |
+| Low Power Port | `DriveUnit.LOW_POWER_PORT_ACTIVE` | `0x1831` | `08 01` = enable, `08 00` = disable (**experimental, untested**) |
+| High Power Port | `DriveUnit.HIGH_POWER_PORT_ACTIVE` | `0x1832` | `08 01` = enable, `08 00` = disable (**experimental, untested**) |
+
+The [write path map](docs/write-path-map.md) covers the execution order,
+including guided settings and Write Lab. The [upstream review](docs/upstream-review.md)
+distinguishes confirmed representations from assumptions. A matching value
+cannot establish physical lamp or port output. See the
+[light power investigation](docs/investigation-light-power.md).
+
+## Recognized component identifiers
+
+Registry identifiers; not a hardware compatibility claim.
+
+- **Control units (`RemoteControl`):** `BRC3100`, `BRC3600`, `BRC3610`,
+  `BRC3800`, `BRC3200`; wireless `BRC3300` Mini Remote detected via the BLE peer
+  database.
+- **Drive units (`DriveUnit`):** `BDU374x`, `BDU384x`, `BDU376x`, `BDU386x`,
+  `BDU314x`, `BDU378x`, `BDU388x`, `BDU336x`, `BDU338x`, `BDU346x`, `BDU347x`,
+  `BDU348x`, `BDU332x`, `BDU334x`, `BDU344x`, `BDU306x`.
+- **Batteries (`Battery`, `Battery2`):** PowerTube 360/500/540/600/625/720/750/800,
+  CompactTube 400, PowerPack 400/500/545/600/725/800, PowerMore 250 (`BBP362`).
+- **Displays and modules:** `BHU3600`, `BHU3700`, `BHU3500`, `BHU32000`,
+  `BCM3100`, `BCM3101`, `BAS3311`, `BAS35`, eShift.
+
 ## Component detection
 
 1. **Optional component probing:**
    - Core nodes (`DriveUnit`, `Battery`, `RemoteControl`) are always read.
-   - Optional nodes (`HeadUnit`, `Battery2`, `ConnectModule`, `AntiLockBrakeSystem`) are probed with a single `PRODUCT_NAME` read first; if the node is not installed on the bike, its remaining addresses are skipped immediately.
+   - Optional nodes (`HeadUnit`, `Battery2`, `ConnectModule`, `AntiLockBrakeSystem`) are probed with a single `PRODUCT_NAME` read first; if that first read fails, its remaining addresses are skipped immediately.
 2. **Control Unit vs. Wireless Mini Remote (`BRC3300`):**
    - The wired MCSP node `RemoteControl` (`0x2000`) represents the primary control unit (`System Controller BRC3100`, `LED Remote BRC3600`, `Frame Controller BRC3610`, `Purion 200 BRC3800`, or `Kiox 400C BRC3200`).
    - A **Mini Remote (`BRC3300`)** can be paired via Bluetooth in parallel to a System Controller or Purion 200. BES3 Workshop inspects `RemoteControl.BLE_CENTRAL_DATABASE` (`0x2210`) and `RemoteControl.DEVICE_DATABASE` (`0x2332`) when accessible, but shows the dedicated **Remote** card only when the strict `BRC3300` / `hasMiniRemote` marker is present. Without it there is no Remote card, probe block or PDF note.
@@ -66,22 +117,21 @@ saved snapshots available.
 
 ---
 
-## Fault Memory & Error Codes
+## Fault memory and error codes
 
-The bike's fault memory RPC (`EXECUTE_INFORMATION_MANAGER_COMMAND_BOSCH`) returns a 32-bit integer `issueId`, timestamp, and occurrence count for each entry (indexed 0-based from `0` to `entryCount - 1`).
+The engine queries fault memory with `EXECUTE_INFORMATION_MANAGER_COMMAND_BOSCH`.
+Each returned entry can include an issue ID, timestamp and occurrence count.
+See [fault memory and error catalogs](docs/diagnostics.md) for code formatting,
+lookup order and local catalog import.
 
-Bosch displays `issueId` as a 6-digit hexadecimal code: for example, decimal `1122304` = `0x112000` → **`112000`**.
-- `web/workshop/issues.js` converts every `issueId` to its 6-digit hex code, provides built-in English summaries for common codes, and links directly to `https://help.bosch-ebike.com/en/help-center/error/<code>`.
-- Clicking **Load error catalog** lets you load a full Bosch catalog JSON (`issues_<lang>_Rider.json`, see `docs/diagnostics.md` for extraction details), which is stored locally in `localStorage`.
+## Connection supervision and reconnect
 
----
-
-## Connection Supervision & Reconnect
-Bosch control units require a periodic keepalive RPC (`0x2106`) over USB.
-- `web/workshop/engine.js` sends `0x2106` every 800 ms while idle and monitors both USB `transferOut` errors and consecutive missed keepalive responses.
-- If a USB write fails or 3 consecutive keepalives go unanswered (about 2.4 s typically, up to about 3.5 s while a poll waits for its response), the app immediately transitions to **Connection lost**, locks write controls, preserves the last readout on screen, and displays a **Reconnect** button in the top bar and on every tab.
-
----
+The USB session checks for idle time every 800 ms. While idle it sends the
+keepalive RPC (`0x2106`) and waits up to 350 ms for the response. A busy
+transport skips that tick, so elapsed time alone cannot determine whether a
+connection has failed. Three consecutive missed responses trigger connection
+loss. The UI locks editing and keeps the last readout visible. Reconnect
+before treating those values as current.
 
 ## Credits & License
 

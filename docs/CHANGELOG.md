@@ -6,6 +6,12 @@ single source of truth; every commit that changes behaviour bumps that version
 and adds an entry here, newest first. The top entry below must match
 `POLICY.VERSION` (a source check enforces this).
 
+## 0.79.0 — 2026-12-15
+
+- Add light, dark and mobile demo screenshots and two PDF previews to the README. Update the connection guide, diagnostic catalog instructions and write verification reference.
+- Check generated files in the local and CI gates. Cover filtered trace exports, timing percentiles, dual-battery replacements and offline cache misses.
+- Restore public file permissions from Git, keep private publication tools out of the public tree and require a trusted GitHub SSH host key.
+
 ## 0.78.0 — 2026-12-15
 
 - Replay redacted trace events offline or explore a synthetic example. Compare filtered event counts, problems and reply timing with a second trace.

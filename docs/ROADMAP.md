@@ -1,59 +1,39 @@
 # Roadmap
 
-Ordered intent for the BES3 Workshop. Everything here is planned work, not a
-commitment; hardware-changing items stay gated by the write-safety policy and
-the staged batch approval flow.
+The [changelog](CHANGELOG.md) records shipped changes. Priorities can
+change as new evidence becomes available.
 
-## Completed
+## Available in 0.79.0
 
-- Staged write flow with `Pending changes` panel, typed-name gate, stop-on-first-unverified,
-  evidence chips, anonymised export privacy.
-- Repository quality gate (`tools/check-all.mjs`) and hardware-free regression suite
-  (`tools/check-workshop-light.mjs`); CI on Node 20 and 24.
-- Export provenance: `source` / `simulated` flags on all exports and log entries.
-- Consistent experimental/evidence labels on every write operation.
-- BLE MCSP transport: two-layer reassembly, MobileApp peer responder, address rewrite.
-- BLE Live Data transport (official Bosch interface, read-only).
-- Power ports card with normal-tier staged writes.
-- Direct light toggle with availability-bounce mechanism for firmware that ignores
-  a standalone `BIKE_LIGHT=false` write.
-- USB `transferOut` result checked: stall/short is surfaced before ACK polling.
-- Node/browser ACK byte-0 (endpoint state) now checked consistently in both transports.
+| Area | Current scope |
+| --- | --- |
+| Readout | Findings, service status, dual batteries, range estimates, quick and full scans, saved readout comparisons and matched battery trends. |
+| Write | Guided tools, registry search, session favorites, staged review, per-step results and supported settings recovery. |
+| Report | One full English or German PDF, privacy controls, optional workshop branding, notes and write results, plus short summaries. |
+| Log & Debug | Filtered trace exports, offline replay, register explorer and comparison of reply timings. |
 
-## Near term
+## Next validation priorities
 
-1. **Live-hardware validation, read-only first** —
-   [`hardware-test-plan.md`](hardware-test-plan.md), Phases 1–2.
-2. **Per-mutation approval for fault clearing**, so live fault clearing can be
-   re-enabled safely.
-3. **Registry-driven general configuration** —
-   `proposal-general-config.md`.
+1. **Connection and readout reliability.** Follow the read-only phases of the
+   [hardware test plan](hardware-test-plan.md). Record the transport,
+   firmware and which readings were available. Keep identifying data private.
+2. **Guided settings.** Compare current behavior with the open questions in
+   the [upstream review](upstream-review.md), including clock timing, supported
+   mode choices, port permissions and service reminders. Require a reproducible
+   test before changing an encoder or adding an editor.
+3. **Hardware evidence.** Any authorized write validation should isolate one
+   operation and distinguish the read-back, persistence after restart and
+   physical effect. [Light power](investigation-light-power.md) remains
+   unresolved even where a register accepted the requested value.
+4. **Fault clearing.** Keep live clearing disabled. Each state-changing RPC
+   needs its own approval and verification design before reconsideration.
 
-## Long term
+## Release criteria
 
-4. **Live-hardware write validation** for the observed-working operations, one
-   at a time, on a donor bike (test plan Phases 3–5).
-5. **Light power `0x1822`** — the register write is marked `known-issue`
-   (observed not working in practice): the write is acknowledged and readable,
-   but the actual lamp power/output does not change on tested bikes. Re-test
-   only with lamp-side measurement and cross-hardware confirmation
-   ([`investigation-light-power.md`](investigation-light-power.md)).
+Keep session consent, one-shot grants, typed confirmations, writer locking
+and independent read-back in place. Follow the [write path map](write-path-map.md)
+for batch stop conditions. Never automatically retry a write.
 
-## Standing constraints
-
-- Do not weaken the experimental opt-in, the staged batch approval gate, the
-  single-writer lock, or the verify-by-reread semantics.
-- One Apply action authorizes exactly the visible staged batch. Do not auto-apply
-  or reuse an approval for a later batch.
-- Keep the typed `Component.NAME` gate for `high-impact` and
-  `registry-readonly` registers; it is asked once per Apply batch.
-- Stop at the first unverified step. Never retry a write automatically.
-  *Exception:* `step.continueOnFailure = true` allows subsequent independent
-  steps to proceed when one step's read-back cannot confirm (e.g. port writes
-  with unverified encoding, or light-toggle step 2 restoring availability after
-  step 1 succeeded). The exception is opt-in per step and does not change the
-  engine's one-shot grant, single-writer lock or ACK-not-applied semantics.
-- Do not enable a disabled register without explicit approval and evidence.
-- Live fault clearing stays disabled until it has per-mutation approval.
-- Keep upstream provenance and licenses distinct (MIT code vs. CC BY 4.0 data);
-  see [`sources.md`](sources.md).
+Run [the repository gate](../CONTRIBUTING.md#required-checks) and check the
+filtered public tree. Review interface changes in English and German.
+Keep [upstream attribution](sources.md) and data licensing intact.

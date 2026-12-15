@@ -1,61 +1,47 @@
-# Diagnostics / active issues
+# Fault memory and error catalogs
 
-The DIAGNOSTICS card reads each component's active issue list straight from
-the bike (`EXECUTE_INFORMATION_MANAGER_COMMAND_BOSCH` — a real, non-dealer-
-gated RPC; Bosch's own eBike Flow app uses this exact same access tier to
-read issues). That gives you the raw data for every active issue: a numeric
-code, when it last occurred, and how many times.
+Open **Readout** and check **Findings**. Review the fault details to see
+the component, code, occurrence count and time when available. A failed
+read leaves the fault status unknown. Only a successful read can establish
+that no entries were returned.
 
-What it can't give you on its own is the human-readable text for a code —
-that text lives in a catalog Bosch ships *inside their own apps*, not on the
-bike itself.
+## How Workshop resolves a code
 
-## Using your own catalog (optional)
+The controller supplies a numeric issue ID. Workshop formats it as uppercase
+hexadecimal with at least six digits. For example, decimal `1122304` appears
+as `112000`. The [lookup code](../web/workshop/issues.js) tries these sources
+in order.
 
-If you'd like codes resolved to real descriptions instead of just numbers,
-you can supply your own catalog, extracted from an app you already have
-legitimate access to. This project never bundles, ships, or commits that
-data — see the `.gitignore` entry for `web/data/issues/` — you provide it
-locally, for your own use.
+1. An entry in the optional catalog selected in this browser.
+2. A bundled summary for a known code.
+3. The code and a link to the Bosch Help Center when no description is available.
 
-**From eBike Flow** (an APK is just a zip file):
+A stored entry records an observation. Its presence alone cannot establish
+whether the condition still exists. Live fault clearing is disabled.
+The demo lets you explore clearing simulated entries.
 
-```bash
-unzip -p com.bosch.ebike.onebikeapp.apk assets/issues_en_Rider.json \
-  > web/data/issues/issues_en_Rider.json
+## Load a local catalog
+
+Use **Load error catalog** in the fault-memory card and select a compatible
+JSON file that you are permitted to use. Workshop reads the selected file
+locally. It does not scan folders or download a catalog automatically.
+
+The file can contain a map keyed by code or wrap that map in an `issues`
+object. This synthetic example illustrates the format.
+
+```json
+{
+  "issues": {
+    "ABCDEF": {
+      "title": "Example diagnostic entry",
+      "description": "Simulated event for a local catalog test.",
+      "measures": "Review the simulated readout."
+    }
+  }
+}
 ```
 
-Swap `en` for another supported locale if you'd prefer (`de`, `fr`, `nl`,
-`es`, `it`, `pt`, `pl`, `cs`, `da`, `sv`, `nb`, `is` are all bundled in the
-same APK, each as its own `issues_<lang>_Rider.json`).
-
-**From Bosch DiagnosticTool 3**, if you have a legitimate dealer install —
-its jars contain the same kind of catalog, at three richer tiers (`IBD`,
-`OEM`, `SP`) that generally cover more codes than Flow's consumer-facing
-`Rider` tier:
-
-```bash
-cd "<DiagnosticTool 3 install>/lib"
-unzip -p eds-issues-json-17.1.jar issues/json/issues_en_IBD.json \
-  > "<this repo>/web/data/issues/issues_en_IBD.json"
-```
-
-(Substitute `OEM`/`SP` the same way if you'd rather use those tiers, or want
-more than one on hand.)
-
-## How the catalog is loaded
-
-There is **no auto-discovery**: the app never scans a directory for catalog
-files. The catalog is a single file that the user selects:
-
-1. "Load error catalog" in the fault-memory card opens a file picker.
-2. The selected file is parsed and kept in the browser's local storage
-   (`localStorage`, key `bes3-workshop-issue-catalog`); it survives a reload.
-3. "Remove" clears it again.
-
-The unzip instructions above produce a file you can then select by hand; the
-app does not read `web/data/issues/` itself. Only one catalog is active at a
-time.
-
-With none present, the DIAGNOSTICS card still works — it just shows each
-issue as a raw code (`Issue 0x...`) instead of a description.
+Only one catalog is active at a time. Workshop tries to retain it in
+`localStorage`. If storage is unavailable or full, it may last only for the
+session. Choose **Remove** to return to the built-in summaries.
+Keep private catalogs out of Git and public issue attachments.

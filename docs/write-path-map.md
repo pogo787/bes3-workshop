@@ -3,10 +3,10 @@
 This document maps every entry point in the Workshop that can send a
 **mutating frame** to the gates it must pass, in order. It is a description of
 the current source, not a proposal; it is kept in step with the source-level
-invariants in `tools/check-workshop-light.mjs` (check 45).
+invariants in `tools/check-workshop-light.mjs`.
 
-A *mutating frame* is a `WRITE` (`0x02`) or `RPC_CALL` (`0x04`) request frame
-sent to the bike. Read requests are not mutations and are not covered here.
+This map covers register writes (`WRITE`, `0x02`) and state-changing RPCs
+(`RPC_CALL`, `0x04`). Some RPCs only read data, including fault queries.
 
 The UI stages Configure changes in a `Pending changes` panel and applies the
 visible rows as one batch. The engine still issues one one-shot grant per step;
@@ -33,12 +33,12 @@ there is no per-write approval dialog in front of each frame.
 
 ### UI staged batch — `applyPending()` and `runStepsModal()`
 
-This is the user-facing approval path for every Configure action:
+The guided editors and Write Lab share this sequence.
 
-1. **Stage.** The light, service, System ID and Write Lab controls build steps
+1. **Stage.** The guided editors and Write Lab build steps
    with `stageSteps()` instead of calling `runPlan()` immediately. Staging sends
-   no frame. A row records the register, decoded old → new value, exact payload,
-   tier and evidence.
+   no frame. A row records the register, decoded old and new values, tier and evidence. Technical details reveal
+   the address and payload.
 2. **Revalidate.** `Apply N changes` rechecks generic payloads, refuses while
    the session cannot mutate, and keeps the lamp safety checkbox requirement for
    a light change that keeps or turns the output available.
@@ -50,7 +50,7 @@ This is the user-facing approval path for every Configure action:
    `approve` callback that returns the same batch decision for every step.
    Closing the modal turns that decision false, so no remaining step starts.
 5. **Run.** `runPlan()` runs the visible rows in order under the engine gates
-   below. It stops at the first step that is not applied. Applied rows leave the
+   below. See the stop conditions in step 9 of the engine sequence. Applied rows leave the
    panel; unapplied rows stay visible. Nothing is retried or rolled back.
 6. **Discard/Edit/Escape.** These clear or change staged rows and send no frame.
 
@@ -67,7 +67,8 @@ it). Each carries a fixed operation id and target:
 | `Writers.lightSwitch(on, owner)` | `LIGHT_SWITCH` | `DriveUnit.BIKE_LIGHT` (0x181c) |
 | `Writers.serviceDue({timestamp, odometer}, owner)` | `SERVICE_DUE` | `RemoteControl.SERVICE_DUE` (0x2185) |
 | `Writers.syncBikeId(targetComponent, uuid, owner)` | `BIKE_ID` | `<target>.BIKE_ID` (0x2184 / 0x182c) |
-| `Writers.generic(component, name, payloadBytes, owner)` | `GENERIC_WRITE` | a registry-writable, non-blocked register |
+| `Writers.portActive(portName, on, owner)` | `GENERIC_WRITE` | Low or high power port on the drive unit |
+| `Writers.generic(component, name, payloadBytes, owner)` | `GENERIC_WRITE` | A non-blocked registry target, subject to its tier and confirmation requirements |
 
 The **Toggle light** button is the one direct entry point. It calls
 `Writers.lightSwitch(true, owner)` for turn-on (one `BIKE_LIGHT` write), and
@@ -78,14 +79,15 @@ single-writer lock and the read-back. This is a limited exception to staging
 only, never to verification, and it never stages or applies any other pending
 row.
 
-The **Power ports** card has no `Writers.*` entry of its own. It stages one
-`GENERIC_WRITE` step per changed port (`DriveUnit.LOW_POWER_PORT_ACTIVE` /
-`DriveUnit.HIGH_POWER_PORT_ACTIVE`) and calls `Writers.generic`, so it reuses
-the same gate order below. Both registers are deliberately **normal-tier**
-(`NORMAL_TIER_OVERRIDE`), so the staged batch needs no typed register-name
-confirmation, like the light and service controls; the other `PORT` registers
-keep the high-impact gate in the Write Lab. The card is experimental and
-untested; the `08 01` / `08 00` payloads are an unverified assumption.
+The **Power ports** card calls `Writers.portActive` for each changed port.
+It shares the `GENERIC_WRITE` grant and restricts targets to
+`DriveUnit.LOW_POWER_PORT_ACTIVE` and `DriveUnit.HIGH_POWER_PORT_ACTIVE`.
+The fresh decoded Boolean must match the request. Both ports have a
+normal-tier override. Physical output remains untested.
+
+**Display and ride settings** uses `preferences.js` to prepare start mode,
+language, units, clock and walk assist. At Apply, the UI validates each
+generic payload again and preserves the dedicated writer for port rows.
 
 Writer-specific pre-checks that run **before** `writeVerified()` and can throw
 `WRITE_BLOCKED` with zero frames:
@@ -167,7 +169,11 @@ Writer-specific pre-checks that run **before** `writeVerified()` and can throw
    issued.
 8. **Run.** `steps[i].run(owner)`; a thrown `WRITE_BLOCKED` is recorded as
    `blocked`.
-9. **Stop on first non-applied step**; release the lock in `finally`.
+9. **Continue or stop.** A non-applied result ends the plan unless that step
+   sets `continueOnFailure`. The staged light and port editors use this flag.
+   The first step of the immediate light-off sequence does not. Every next
+   step still requires a current session and approval. The lock is released
+   in `finally`.
 
 ### `clearFaultMemory(owner)` — RPC mutations (demo only)
 
