@@ -19,8 +19,10 @@ and has neither authorized nor endorsed it.
 
 ## Quick start
 
-1. [Download the project](https://github.com/pogo787/bes3-workshop/archive/refs/heads/main.zip)
-   and extract the whole folder, or clone the repository.
+1. Download the **bes3-workshop-vX.Y.Z.zip** asset from
+   [Releases](https://github.com/pogo787/bes3-workshop/releases) and extract
+   the whole folder. For the latest source, [download main](https://github.com/pogo787/bes3-workshop/archive/refs/heads/main.zip)
+   or clone the repository.
 2. Open `index.html` in desktop Chrome or Edge. Keep the surrounding files
    together. There is no build step.
 3. Choose **Explore demo** → **Start demo**. Open **Readout** and expand

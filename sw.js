@@ -1,7 +1,7 @@
 // Opt-in static shell. Each release installs as one batch. The browser activates
 // it only after tabs using the previous release have closed.
 'use strict';
-const release = '0.79.0';
+const release = '0.80.0';
 const scope = self.registration.scope;
 const prefix = 'bes3-shell:' + scope + ':';
 const cacheName = prefix + release;

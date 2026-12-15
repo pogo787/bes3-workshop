@@ -3,7 +3,7 @@
 The [changelog](CHANGELOG.md) records shipped changes. Priorities can
 change as new evidence becomes available.
 
-## Available in 0.79.0
+## Available in 0.80.0
 
 | Area | Current scope |
 | --- | --- |

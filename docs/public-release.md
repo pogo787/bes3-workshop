@@ -5,6 +5,22 @@ public tree omits internal working notes, Bosch component photographs, and
 unreferenced build artifacts while keeping the application and both automated
 test suites passing without modification.
 
+## Releases and downloads
+
+Ordinary updates to `main` leave the Releases page unchanged. For a numbered
+release, the maintainer waits for the public commit's checks and pushes a
+lightweight `vX.Y.Z` tag pointing to that commit. The tag runs both Node
+versions again. Only the tag publication job gets write access to contents.
+
+The [release package builder](../tools/release.mjs) checks the tag against
+the application version and the first changelog entry. It packages the
+assets referenced by the public HTML, the service worker, license files and
+attribution. GitHub Actions tests the ZIP before publishing it with the
+changelog notes. GitHub's automatic source archives are separate downloads.
+
+For browser use, extract the complete `bes3-workshop-vX.Y.Z.zip` asset and
+open `index.html` inside the extracted folder.
+
 ## Exclusion Manifest (`tools/public-exclude.txt`)
 
 `tools/public-exclude.txt` is the single manifest of repo-relative paths omitted

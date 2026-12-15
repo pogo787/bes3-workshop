@@ -6,6 +6,11 @@ single source of truth; every commit that changes behaviour bumps that version
 and adds an entry here, newest first. The top entry below must match
 `POLICY.VERSION` (a source check enforces this).
 
+## 0.80.0 — 2026-12-15
+
+- Download a compact browser ZIP with the application, offline support, licenses and attribution. Extract it and open `index.html`.
+- Make GitHub Releases optional. The maintainer can publish the public source alone or request a version tag, changelog notes and a tested browser download after CI passes.
+
 ## 0.79.0 — 2026-12-15
 
 - Add light, dark and mobile demo screenshots and two PDF previews to the README. Update the connection guide, diagnostic catalog instructions and write verification reference.

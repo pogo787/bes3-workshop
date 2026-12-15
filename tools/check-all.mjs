@@ -27,6 +27,7 @@
 //
 // Exit code 0 = no findings, 1 = at least one finding.
 import './check-locale.mjs';
+import './check-release.mjs';
 import './check-upstream.mjs';
 import './check-trace.mjs';
 import './check-battery.mjs';
