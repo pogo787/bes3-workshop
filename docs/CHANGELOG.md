@@ -6,6 +6,61 @@ single source of truth; every commit that changes behaviour bumps that version
 and adds an entry here, newest first. The top entry below must match
 `POLICY.VERSION` (a source check enforces this).
 
+## 0.78.0 — 2026-12-15
+
+- Replay redacted trace events offline or explore a synthetic example. Compare filtered event counts, problems and reply timing with a second trace.
+- Look up registry names and addresses from Log & Debug without opening a connection.
+
+## 0.77.0 — 2026-12-15
+
+- Add optional local workshop branding, bicycle reference, technician notes and service recommendations to private reports.
+- Offer an opt-in last-batch appendix with per-step outcomes. Clear private details on session changes and exclude them from anonymous PDFs and short summaries.
+
+## 0.76.0 — 2026-12-15
+
+- Show the previous, requested and read-back values of each step. Count verified steps against the full plan and identify skipped or uncertain outcomes.
+- Add session favourites, multi-word search and live result counts to Write Lab. Refresh read status from the current session.
+
+## 0.75.0 — 2026-12-15
+
+- Expand Core readings in Findings to check distance, service, fault memory and four measurements per battery. Distinguish missing, partial, declined, timed-out and invalid readings.
+- Show lifetime energy and average energy per recorded full cycle where both counters support it.
+- Compare distance and battery counters in saved readouts with matching identifiers. Filter raw differences by value or availability, including when identifiers are hidden.
+
+## 0.74.0 — 2026-12-14
+
+- Separate the report form and PDF preview lifecycle from the main interface. Clear drafts and hidden form contents on manual disconnect and session changes and omit private text before generating an anonymized PDF.
+- Speed up zero-latency demo frames in the Node test harness. Keep real timers for delayed responses and test cancellation at a scenario boundary.
+
+## 0.73.0 — 2026-12-14
+
+- Refresh light and dark themes with translucent navigation, a mobile tab bar and opaque fallbacks for increased contrast and reduced transparency.
+- Show a single experimental notice above the write tools. Keep operation evidence in the change review and preserve session consent and verification.
+
+## 0.72.0 — 2026-12-14
+
+- Use a monochrome chainring with a lightning cutout for the app icon. Draw one enduro eMTB design in the readout, setup and PDF.
+- Link only to the project repository in diagnostic reports. Keep upstream attribution and the independence notice in the app and documentation.
+- Add an offline range planner with ride mode selection and an adjustable reserve based on remaining energy.
+
+## 0.71.0 — 2026-12-13
+
+- Generate one full diagnostic PDF in either language, including hardware details and assistance settings. Keep customer information redacted by default.
+- Align custom service fields, keep the selected local day and block invalid reminders before staging.
+- Match language codes to the controller, limit start positions to the readout, validate retained walk speed and stop interpreting an isolated OEM flag as a light mode.
+- Check every registry-writable address in the synthetic frame tests. Remove unused photo files and their embedded thumbnails.
+
+## 0.70.0 — 2026-12-13
+
+- Separated findings from pack measurements, distinguished unavailable reminders from cleared ones, and added bike context and pending counts to Write.
+- Added direct Quick and Full scans, a phone tool picker and result filtering with chronological operation inspection.
+- Put diagnostic findings before notes, followed by usage, components and batteries, then workshop configuration. Downloads use the exact preview file.
+- Corrected signed clock encoding in both editors and signed measurement scaling. Incomplete Boolean payloads stay unknown.
+- Reorganised the interface around Readout, Write, Report and Log & Debug. Added English and German localisation with a globe control.
+- Added a searchable trace, redacted issue export, a guided tool navigator and readout shortcuts.
+- Added staged whitespace checks and an offline public release rehearsal that verifies the no-reply identity.
+- Added separate customer and workshop report presets, report language selection and revised A4 layout.
+
 ## 0.61.0 — 2026-12-12
 
 - Removed the browser-only ride and maintenance diary. Bike statistics and service reminders remain available. Existing local entries are untouched.

@@ -161,11 +161,11 @@
     return refresh;
   }
 
-  function mount(el, workshop, entries) {
+  function mount(el, workshop, entries, onFinish) {
     const scan = bindSession(workshop, entries);
     el.innerHTML = `<section class="section card kpi">
       <h2 class="section__title">Diagnostic scan</h2>
-      <p class="section__sub">Extend the initial readout. Quick checks additional registers with known types. Full includes unknown types. Leaving Session Log pauses the scan.</p>
+      <p class="section__sub">Extend the initial readout. Quick checks additional registers with known types. Full includes unknown types. Leaving Diagnostics pauses the scan.</p>
       <p class="field__hint">Keep the bike awake. Scans update the current readout, which can include identifiers. After a dropout, reconnect the same drive unit in this tab to resume a matching scan.</p>
       <div class="log-actions">
         <button type="button" class="btn btn--ghost btn--sm" data-scan="quick">Quick scan</button>
@@ -200,7 +200,10 @@
     for (const button of buttons) {
       const action = button.dataset.scan;
       if (action === 'quick' || action === 'full') button.textContent += ` (${scan[action].length})`;
-      button.onclick = action === 'pause' ? scan.pause : () => scan.run(action);
+      button.onclick = action === 'pause' ? scan.pause : async () => {
+        await scan.run(action);
+        if (el.isConnected) onFinish?.();
+      };
     }
     scan.update = () => {
       const total = scan.targets.length;

@@ -46,11 +46,74 @@
       else if (!b) reason = 'Removed';
       else if ((a.status ?? 'ok') !== (b.status ?? 'ok')) reason = 'Status';
       else if (from !== to) reason = 'Value';
+      else if (Number.isFinite(a.value) && Number.isFinite(b.value) && a.value !== b.value) {
+        changes.push({ key, reason: 'Value', from: String(a.value), to: String(b.value) });
+        continue;
+      }
       else if (typeof a.hex === 'string' && typeof b.hex === 'string' && a.hex && b.hex &&
                a.hex.toLowerCase() !== b.hex.toLowerCase()) reason = 'Bytes differ';
       if (reason) changes.push({ key, reason, from, to });
     }
     return changes;
+  }
+
+  // Match complete, non-redacted serial bytes locally. Never put them in the summary.
+  function identity(a, b, component) {
+    function signature(data) {
+      const entry = data.values[component + '.SERIAL_NUMBER'];
+      if (data.anonymized || entry?.status !== 'ok' || typeof entry.hex !== 'string') return null;
+      const bytes = entry.hex.replace(/\s/g, '').toLowerCase();
+      return /^(?:[a-f0-9]{2})+$/.test(bytes) && !/^(?:00|ff)+$/.test(bytes) ? bytes : null;
+    }
+    const left = signature(a);
+    const right = signature(b);
+    return !left || !right ? 'unknown' : left === right ? 'matched' : 'different';
+  }
+
+  function trends(a, b) {
+    const rows = [];
+    const warnings = [];
+    const result = { rows, warnings };
+    if (!!a.simulated !== !!b.simulated || !!a.anonymized !== !!b.anonymized) {
+      warnings.push('Simulation or anonymisation differs between these readouts.');
+      return result;
+    }
+    const drive = identity(a, b, 'DriveUnit');
+    if (drive !== 'matched') {
+      warnings.push(drive === 'different' ? 'Different drive units. Trends are hidden.' : 'Drive unit identity unavailable. Trends are hidden.');
+      return result;
+    }
+    if (typeof a.generatedAt === 'string' && typeof b.generatedAt === 'string' &&
+        Date.parse(a.generatedAt) > Date.parse(b.generatedAt)) {
+      warnings.push('The first readout is newer. Swap the files to see trends.');
+      return result;
+    }
+    function metric(component, key, label, unit, divisor = 1, limit = Infinity) {
+      const read = data => {
+        const entry = data.values[component + '.' + key];
+        const n = entry?.value;
+        return entry?.status === 'ok' && Number.isFinite(n) && n >= 0 && n <= limit ? n : null;
+      };
+      const from = read(a);
+      const to = read(b);
+      if (from == null || to == null || from === to) return;
+      rows.push({ component, label, unit, delta: (to - from) / divisor });
+    }
+    metric('DriveUnit', 'ODOMETER', 'Total distance', 'km', 1000);
+    for (const pack of ['Battery', 'Battery2']) {
+      if (![a, b].some(data => Object.keys(data.values).some(key => key.startsWith(pack + '.')))) continue;
+      if (identity(a, b, pack) !== 'matched') {
+        warnings.push(pack === 'Battery' ? 'Battery 1 could not be matched. Its trends are hidden.' : 'Battery 2 could not be matched. Its trends are hidden.');
+        continue;
+      }
+      metric(pack, 'STATE_OF_HEALTH', 'Battery health', 'percentage points', 1, 100);
+      metric(pack, 'NUMBER_OF_FULL_CHARGE_CYCLES', 'Full charge cycles', '');
+      metric(pack, 'DELIVERED_WH_OVER_LIFETIME', 'Lifetime energy delivered', 'kWh', 1000);
+    }
+    if (rows.some(row => row.delta < 0 && row.unit !== 'percentage points')) {
+      warnings.push('A cumulative counter decreased. Check the readout order and component history.');
+    }
+    return result;
   }
 
   // Keep the insert and eviction in one transaction, even across browser tabs.
@@ -159,6 +222,12 @@
       automatic.append(' Save and download a full backup before each batch until page reload (all bikes)');
       add(body, 'p', 'Full backups include identifiers and raw bytes. Close the session to open a backup from the start screen.', 'field__hint');
     }
+    let revision = 0;
+    function invalidateComparison() {
+      revision++;
+      results.replaceChildren();
+      status.textContent = '';
+    }
     const choices = ['Before', 'After'].map(name => {
       const group = add(selectors, 'div');
       const label = add(group, 'label', name);
@@ -170,9 +239,9 @@
       file.setAttribute('aria-label', name + ' JSON file');
       select.onchange = () => {
         file.hidden = !!select.value;
-        results.replaceChildren();
+        invalidateComparison();
       };
-      file.onchange = () => results.replaceChildren();
+      file.onchange = invalidateComparison;
       return { select, async read() {
         if (select.value) return parse((await load(Number(select.value))).text);
         const source = file.files[0];
@@ -182,23 +251,54 @@
     });
     button(selectors, 'Compare', async () => {
       results.replaceChildren();
+      const version = revision;
       const [a, b] = await Promise.all(choices.map(choice => choice.read()));
+      if (version !== revision || !panel.open) return;
       const changes = compare(a, b);
       const summary = changes.length + ' register difference' + (changes.length === 1 ? '' : 's') +
         '. Comparing displayed values, status and available bytes.';
       status.textContent = summary;
-      if (!!a.simulated !== !!b.simulated || !!a.anonymized !== !!b.anonymized) {
-        add(results, 'p', 'Simulation or anonymisation differs between these readouts.', 'notice notice--warn');
+      const trend = trends(a, b);
+      for (const warning of trend.warnings) add(results, 'p', warning, 'field__hint');
+      if (trend.rows.length) {
+        const grid = add(results, 'div', '', 'trend-grid');
+        const format = new Intl.NumberFormat('en', { signDisplay: 'always', maximumSignificantDigits: 5 });
+        for (const row of trend.rows) {
+          const card = add(grid, 'div');
+          if (row.component !== 'DriveUnit') add(card, 'small', row.component === 'Battery' ? 'Battery 1' : 'Battery 2');
+          add(card, 'span', row.label);
+          const value = add(card, 'strong', format.format(row.delta));
+          if (row.unit) add(value, 'small', row.unit === 'percentage points' && Math.abs(row.delta) === 1 ? 'percentage point' : row.unit);
+        }
       }
       if (!changes.length) return;
+      const controls = add(results, 'div', '', 'snapshots__actions');
       const table = add(results, 'table', '', 't');
       const row = table.createTHead().insertRow();
       for (const title of ['Register', 'Change', 'Before', 'After']) add(row, 'th', title);
       const rows = table.createTBody();
-      for (const change of changes) {
-        const tr = rows.insertRow();
-        for (const value of [change.key, change.reason, change.from, change.to]) add(tr, 'td', value);
+      const availability = change => ['Added', 'Removed', 'Status'].includes(change.reason);
+      const coverage = changes.filter(availability);
+      const measurements = changes.filter(change => !availability(change));
+      function show(list) {
+        rows.replaceChildren();
+        for (const change of list) {
+          const tr = rows.insertRow();
+          for (const value of [change.key, change.reason, change.from, change.to]) add(tr, 'td', value);
+        }
       }
+      if (coverage.length && measurements.length) {
+        for (const [label, list] of [['All differences', changes], ['Values and bytes', measurements], ['Availability', coverage]]) {
+          const btn = add(controls, 'button', label, 'btn btn--ghost btn--sm');
+          btn.type = 'button';
+          btn.setAttribute('aria-pressed', String(list === changes));
+          btn.onclick = () => {
+            for (const other of controls.children) other.setAttribute('aria-pressed', String(other === btn));
+            show(list);
+          };
+        }
+      }
+      show(changes);
     });
     async function load(key) {
       const entry = await store(backups => backups.get(key));
@@ -230,7 +330,8 @@
         if (open) button(row, 'Open offline', async () => open(parse((await load(key)).text)));
         button(row, 'Download', async () => download(await load(key)));
         button(row, 'Delete', async () => {
-          if (!root.confirm('Delete backup ' + name + ' from this browser?')) return;
+          const prompt = 'Delete backup ' + name + ' from this browser?';
+          if (!root.confirm(root.Bes3Locale?.t(prompt) ?? prompt)) return;
           await store(backups => backups.delete(key));
           await refresh();
         });
@@ -239,7 +340,7 @@
     }
     panel.ontoggle = () => {
       if (panel.open) run(refresh);
-      else results.replaceChildren();
+      else invalidateComparison();
     };
     // The start view stays mounted while a bike session is active. Close
     // its panel so the next open always reads newly created backups.
@@ -251,5 +352,5 @@
       observer.observe(start, { attributes: true, attributeFilter: ['hidden'] });
     }
   }
-  root.Bes3Snapshots = { mount, compare, parse, insert, beforeChange };
+  root.Bes3Snapshots = { mount, compare, trends, parse, insert, beforeChange };
 })(window);

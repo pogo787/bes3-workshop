@@ -96,6 +96,7 @@
     report(document.documentElement.getAttribute('data-version'));
     // deploy-info.txt is written by the LAN deploy script. It is absent on
     // GitHub Pages and file://; the failed request is ignored.
+    if (window.location?.protocol === 'file:') return;
     try {
       fetch('deploy-info.txt?_=' + Date.now(), { cache: 'no-store' })
         .then((r) => r.ok ? r.text() : '')
@@ -133,12 +134,14 @@
 
   // Locale codes reported by the control unit -> readable language names (all other values are already English).
   const TR = {
+    de: 'German', en: 'English', fr: 'French', it: 'Italian', es: 'Spanish', pt: 'Portuguese',
+    nl: 'Dutch', pl: 'Polish', cs: 'Czech', da: 'Danish', sv: 'Swedish', fi: 'Finnish',
     'en-GB': 'English (UK)', 'en-US': 'English (US)', 'de-DE': 'German', 'fr-FR': 'French', 'it-IT': 'Italian',
     'nl-NL': 'Dutch', 'es-ES': 'Spanish', 'pt-PT': 'Portuguese', 'da-DK': 'Danish', 'sv-SE': 'Swedish', 'nb-NO': 'Norwegian',
     'fi-FI': 'Finnish', 'pl-PL': 'Polish', 'cs-CZ': 'Czech', 'sk-SK': 'Slovak', 'sl-SI': 'Slovenian', 'hu-HU': 'Hungarian',
     'ja-JP': 'Japanese', 'zh-CN': 'Chinese', 'ko-KR': 'Korean',
   };
-  const tr = (s) => (s == null ? s : TR[s] || s);
+  const tr = (s) => Object.hasOwn(TR, s) ? TR[s] : s;
 
   function lightConfigLabel(v) {
     if (v === null || v === undefined) return '–';
@@ -155,6 +158,14 @@
     const sdValue = ok('RemoteControl.SERVICE_DUE') && sdEntry.value && typeof sdEntry.value === 'object' ? sdEntry.value : null;
     const sdTimestamp = sdValue && Number.isFinite(Number(sdValue.timestamp)) ? Number(sdValue.timestamp) : 0;
     const sdOdometer = sdValue && Number.isFinite(Number(sdValue.odometer)) ? Number(sdValue.odometer) : 0;
+    // Presentation only. Missing or failed reads do not mean a cleared reminder.
+    const serviceState = !sdEntry ? 'missing' : !sdValue || !['timestamp', 'odometer'].some(k => sdValue[k] != null)
+      || ['timestamp', 'odometer'].some(k => sdValue[k] != null &&
+        (!/^\d+$/.test(String(sdValue[k])) || !Number.isSafeInteger(Number(sdValue[k]))))
+      ? 'failed' : 'read';
+    const dueAtRead = serviceState === 'read' && (
+      (sdOdometer > 0 && Number.isFinite(odo) && odo >= sdOdometer) ||
+      (sdTimestamp > 0 && S.readAt != null && new Date(S.readAt).getTime() >= sdTimestamp * 1000));
     const walkHex = ok('DriveUnit.WALK_ASSIST_CONFIGURATION') ? V('DriveUnit.WALK_ASSIST_CONFIGURATION').hex : '';
     let walk = null;
     if (walkHex) {
@@ -251,7 +262,7 @@
       tMin: val('Battery.MINIMUM_PACK_TEMPERATURE'),
       tMax: val('Battery.MAXIMUM_PACK_TEMPERATURE'),
       tNow: val('Battery.PRESENT_PACK_TEMPERATURE'),
-      service: { set: !!(sdTimestamp || sdOdometer), timestamp: sdTimestamp, odometer: sdOdometer },
+      service: { set: !!(sdTimestamp || sdOdometer), timestamp: sdTimestamp, odometer: sdOdometer, readState: serviceState, dueAtRead },
       issues, issuesScanned: S.issuesScanned, issuesTruncated: S.issuesTruncated,
       light: {
         available: val('DriveUnit.BIKE_LIGHT_AVAILABLE'),
@@ -293,6 +304,7 @@
         high: V('DriveUnit.HIGH_POWER_PORT_ACTIVE'),
       },
       battery2: S.components.Battery2 ? {
+        deliveredWh: val('Battery2.DELIVERED_WH_OVER_LIFETIME'),
         charging: val('Battery2.INSTANCE_CHARGING_ACTIVE'),
         lightReserve: val('Battery2.INSTANCE_LIGHT_RESERVE_STATE'),
         deepDischarges: ok('Battery2.HARMFUL_EVENTS') ? V('Battery2.HARMFUL_EVENTS').value?.deepDischargeCount : null,
@@ -320,6 +332,8 @@
   const fmtW = (w) => (w == null ? '–' : `${NF1.format(w)} W`);
   const yesNo = (b) => (b == null ? '–' : b ? 'Yes' : 'No');
   function serviceText(sv) {
+    if (sv?.readState === 'missing') return 'Not read';
+    if (sv?.readState === 'failed') return 'Read failed';
     if (!sv || !sv.set) return 'Not set';
     const date = sv.timestamp ? fmtDate(sv.timestamp) : null;
     const km = sv.odometer ? `${NF0.format(sv.odometer / 1000)} km` : null;
@@ -360,19 +374,16 @@
   };
 
   function bikeSvg() {
-    const G = window.Bes3BikeGeometry;
-    const wheel = (cx) => `<circle cx="${cx}" cy="118" r="50" stroke="var(--ink-3)" stroke-width="8" fill="none"/>
-      <circle cx="${cx}" cy="118" r="42" stroke="var(--line)" stroke-width="2" fill="none"/>`;
-    return `<svg viewBox="0 0 330 190" role="img" aria-label="eBike">
-      ${wheel(70)}${wheel(260)}
-      <g stroke="var(--ink)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none">
-        ${G.tubes.map(([p, q]) => `<path d="M${p[0]} ${p[1]} L${q[0]} ${q[1]}"/>`).join('')}
-      </g>
-      <path d="M${G.batt[0][0]} ${G.batt[0][1]} L${G.batt[1][0]} ${G.batt[1][1]}" stroke="var(--primary)" stroke-width="13" stroke-linecap="round"/>
-      <circle cx="${G.bb[0]}" cy="${G.bb[1]}" r="13" fill="var(--ink)"/>
-      <circle cx="${G.bb[0]}" cy="${G.bb[1]}" r="5.5" fill="var(--primary)"/>
-      <circle cx="70" cy="118" r="6" fill="var(--ink)"/><circle cx="260" cy="118" r="6" fill="var(--ink)"/>
-    </svg>`;
+    const bike = window.Bes3BikeGeometry;
+    const paint = { slate: 'var(--ink)', teal: 'var(--primary)' };
+    const shapes = [];
+    bike.draw(([x, y], [u, v], ink, width) => {
+      shapes.push(`<path d="M${x} ${y}L${u} ${v}" stroke="${paint[ink]}" stroke-width="${width}"/>`);
+    }, ([x, y], radius, ink, width) => {
+      const style = width ? `stroke="${paint[ink]}" stroke-width="${width}"` : `fill="${paint[ink]}"`;
+      shapes.push(`<circle cx="${x}" cy="${y}" r="${radius}" ${style}/>`);
+    });
+    return `<svg viewBox="0 0 ${bike.width} ${bike.height}" fill="none" stroke-linecap="round" role="img" aria-label="Enduro eMTB">${shapes.join('')}</svg>`;
   }
 
   function partImg(comp, code) {
@@ -429,14 +440,15 @@
   // ------------------------------------------------------------ chrome
   let tab = 'read';
   function setTab(t) {
-    if (tab === 'log' && t !== tab) {
+    if (tab === 'read' && t !== tab) {
       const current = S.values;
       const pausing = window.Bes3DiagnosticScan?.pauseActive(W);
       if (pausing) return pausing.then(() => {
-        if (S.values === current && tab === 'log' && hasData()) setTab(t);
+        if (S.values === current && tab === 'read' && hasData()) setTab(t);
       });
     }
     tab = t;
+    if (t !== 'report') reportView.release();
     document.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === t ? 'page' : 'false'));
     ['read', 'write', 'report', 'log'].forEach((v) => { $(`view-${v}`).hidden = v !== t || !hasData(); });
     $('view-start').hidden = hasData() || S.mode === 'reading' || S.mode === 'connecting';
@@ -533,6 +545,7 @@
     else if (S.mode === 'file') { st = 'file'; txt = 'Saved readout'; }
     pill.dataset.state = st; $('connText').textContent = txt;
     $('tabs').hidden = !hasData();
+    document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'));
     // The Configuration tab is now enabled for BLE MCSP sessions. Writes go
     // through the same verified path (writeVerified + independent read-back)
     // as USB, with transport-aware settle/re-read timing already in place.
@@ -570,7 +583,7 @@
   // `badge` and `extra` are trusted HTML fragments built by the app itself (a
   // chip or a meter), never device or file text.
   function kpi(label, value, unit, meta, badge, extra = '') {
-    const isText = typeof value === 'string' && /[A-Za-zÄÖÜäöü]{4,}/.test(value);
+    const isText = typeof value === 'string' && /\p{L}{4,}/u.test(value);
     return `<div class="card kpi"><div class="kpi__head"><span class="card__label">${esc(label)}</span>${badge || ''}</div>
       <span class="kpi__value ${isText ? 'kpi__value--text' : ''}">${esc(value)}${unit ? `<span class="kpi__unit">${esc(unit)}</span>` : ''}</span>
       ${extra}${meta ? `<span class="kpi__meta">${esc(meta)}</span>` : ''}</div>`;
@@ -598,37 +611,13 @@
     'known-issue': 'Known issue',
     'unavailable-live': 'Unavailable',
   };
-  // Evidence chip sourced from the write policy. The card header carries the
-  // single "Experimental" marker; each control row shows only that operation's
-  // evidence label, so the two pieces of information are not repeated. The chip
-  // may wrap and is capped at the container width.
+  // Fault clearing is available outside the Write tab, so keep its evidence visible.
   function opChip(opId) {
     const d = POLICY.describeOp(opId);
     if (!d) return '';
     const short = EVIDENCE_SHORT[d.evidence] || d.evidenceLabel || d.evidence;
     return chip(short, 'chip--warn', d.evidenceNote, 'chip--wrap');
   }
-  const experimentalChip = () => chip('Experimental', 'chip--warn');
-  // Exactly one warning chip per Configuration card, placed in its header. The
-  // label comes from the evidence of that card's operations, so cards with
-  // different levels of testing and validity stay individual. Control rows and
-  // footers carry no evidence chips. The full notes remain in the tooltip.
-  const CARD_EVIDENCE_OP = Object.freeze({
-    light: ['LIGHT_SWITCH', 'LIGHT_AVAILABLE', 'LIGHT_CONFIG', 'LIGHT_POWER'],
-    service: ['SERVICE_DUE'],
-    ports: ['GENERIC_WRITE'],
-    id: ['BIKE_ID'],
-    preferences: ['GENERIC_WRITE'],
-    lab: ['GENERIC_WRITE'],
-  });
-  function cardChip(key) {
-    const info = (CARD_EVIDENCE_OP[key] || []).map((id) => POLICY.describeOp(id)).filter(Boolean);
-    const labels = Array.from(new Set(info.map((d) => EVIDENCE_SHORT[d.evidence] || d.evidenceLabel)));
-    const label = labels.length > 1 ? 'Mixed evidence' : (labels[0] || 'Untested');
-    const notes = Array.from(new Set(info.map((d) => d.evidenceNote).filter(Boolean))).join(' · ');
-    return chip('Experimental · ' + label, 'chip--warn', notes, 'chip--wrap');
-  }
-
   function issueCard(i) {
     const sevCls = i.severity === 'CRITICAL_ERROR' || i.severity === 'ERROR' ? 'chip--bad' : i.severity === 'WARNING' ? 'chip--warn' : '';
     const hasText = i.title || i.description || i.measures;
@@ -715,17 +704,46 @@
     btn.textContent = show ? 'Hide empty' : `Show ${count} empty`;
   }
 
+  function packOverview(pack, label) {
+    const pct = v => Number.isFinite(v) && v >= 0 && v <= 100;
+    const level = pct(pack.soc) ? pack.soc : null;
+    const charge = level == null ? '–' : escNum(level) + ' %';
+    const health = pct(pack.soh) ? escNum(pack.soh) + ' %' : '–';
+    return `<section class="pack-overview">
+      <h3>${esc(label)}</h3>
+      <div class="pack-level"><span>State of charge</span><strong>${esc(charge)}</strong></div>
+      ${level == null ? '' : `<div class="meter" aria-hidden="true"><span style="width:${escNum(level)}%;background:var(--${level < 20 ? 'bad' : level < 40 ? 'warn' : 'primary'})"></span></div>`}
+      <dl><dt>Battery health</dt><dd>${esc(health)}</dd>
+      <dt>Full charge cycles</dt><dd>${Number.isFinite(pack.cycles) && pack.cycles >= 0 ? NF1.format(pack.cycles) : '–'}</dd>
+      <dt>Remaining energy</dt><dd>${Number.isFinite(pack.remainingWh) && pack.remainingWh >= 0 ? NF0.format(pack.remainingWh) + ' Wh' : '–'}</dd></dl>
+    </section>`;
+  }
+
+  function updatePendingCount() {
+    const tabButton = document.querySelector('.tab[data-tab="write"]');
+    if (!tabButton?.querySelector) return;
+    let count = tabButton.querySelector('.pending-count');
+    if (!pending.length) { count?.remove(); return; }
+    if (!count) {
+      count = document.createElement('span');
+      count.className = 'pending-count';
+      tabButton.append(count);
+    }
+    count.textContent = String(pending.length);
+    count.title = 'Pending changes';
+  }
+
   function renderRead() {
     const el = $('view-read');
     if (S.mode === 'reading') return;
     const d = summary();
     const errCount = d.issues.length;
     const errLabel = d.issuesTruncated ? `${errCount}+` : String(errCount);
-    const errChip = !d.issuesScanned ? chip('not checked') : errCount ? chip(errCount === 1 ? '1 entry' : `${errLabel} entries`, 'chip--bad') : chip('none', 'chip--ok');
-    const lightChip = d.light.available ? (d.light.on ? chip('on', 'chip--beam') : chip('enabled', 'chip--ok')) : chip('not enabled', 'chip--warn');
-    const allGood = d.issuesScanned && !errCount && !d.locked;
+    const incomplete = !d.issuesScanned || d.issuesTruncated;
+    const serviceDue = d.service.dueAtRead;
+    const lightChip = d.light.available == null ? '' : d.light.available && d.light.on != null
+      ? chip(d.light.on ? 'on' : 'off', d.light.on ? 'chip--beam' : '') : '';
     const soc = d.soc;
-    const socColor = soc == null ? 'var(--ink-3)' : soc < 20 ? 'var(--bad)' : soc < 40 ? 'var(--warn)' : 'var(--ok)';
 
     // The Mini Remote is optional and has no separate bus node. The existing
     // strict BRC3300 detection decides whether it is shown at all: no card, no
@@ -793,39 +811,58 @@
               <p class="section__sub" style="margin-top:6px">Read on ${fmtDateTime(d.readAt)} · ${d.simulated ? 'demo data (simulated)' : d.source === 'file' ? 'from saved file' : S.transportKind === 'ble-live' ? 'live via Bluetooth (Live Data)' : S.transportKind === 'ble-mcsp' ? 'live via Bluetooth (MCSP)' : 'live via USB'}</p>
             </div>
             <div class="bike__chips">
-              ${allGood ? chip('All good', 'chip--ok') : d.issuesScanned ? chip('Needs attention', 'chip--warn') : ''}
+              ${errCount || serviceDue ? chip('Needs attention', 'chip--warn') : ''}
               ${d.speedClass ? chip(d.speedClass) : ''}
-              ${chip(`Light: ${d.light.available ? (d.light.on ? 'on' : 'enabled') : 'not enabled'}`, d.light.available ? 'chip--beam' : '')}
               ${d.locked ? chip('eBike Lock engaged', 'chip--bad') : ''}
             </div>
           </div>
-          <div class="bike__art">${bikeSvg(d.modes)}</div>
+          <div class="bike__art">${bikeSvg()}</div>
         </div>
       </div>
 
-      <div class="section">
-        <div class="grid grid--kpi">
-          ${kpi('Total distance', d.odoKm != null ? NF1.format(d.odoKm) : '–', ' km', d.odoMotorKm != null ? `Motor: ${fmtKm(d.odoMotorKm)}` : '')}
-          ${kpi(d.battery2 ? 'Battery 1' : 'Battery', soc != null ? escNum(soc) : '–', ' %', d.battery2 ? `Battery 2: ${d.battery2.soc != null ? escNum(d.battery2.soc) + ' %' : '–'}` : d.remainingWh != null ? `${NF0.format(d.remainingWh)} Wh remaining` : '', '', soc != null ? `<div class="meter"><span style="width:${escNum(soc, '0')}%;background:${socColor}"></span></div>` : '')}
-          ${kpi('Battery health', d.soh != null ? d.soh : '–', ' %', d.cycles != null ? `${NF1.format(d.cycles)} full charge cycles` : '')}
-          ${kpi('Service interval', serviceText(d.service), '', d.service.set ? 'stored reminder' : 'no reminder active')}
-          ${kpi('Bike light', d.light.available ? fmtW(d.light.powerW) : 'Off', '', d.light.available ? `Light currently ${d.light.on ? 'on' : 'off'}` : 'Light output not enabled', lightChip)}
-          ${kpi('Fault memory', !d.issuesScanned ? '–' : errCount ? errLabel : 'None', !d.issuesScanned || !errCount ? '' : errCount === 1 ? ' entry' : ' entries', !d.issuesScanned ? (d.source === 'file' ? 'live connection only' : 'not read') : d.issuesTruncated ? 'truncated at 40 per component' : errCount ? 'details below' : 'no stored errors', errChip)}
+      <div class="read-toolbar">
+        <nav class="read-list" aria-label="Readout tools"></nav>
+        <div class="log-actions">
+          <button type="button" class="btn btn--ghost btn--sm" data-quick>Quick scan</button>
+          <button type="button" class="btn btn--primary btn--sm" data-act="reviewService">Review service interval</button>
+        </div>
+      </div>
+      <div id="diagnosticScan" hidden></div>
+      <div id="savedReadouts" hidden></div>
+      <div id="summary"><div class="section read-overview">
+        <section class="card findings">
+          <h2 class="section__title">Findings</h2>
+          <div class="finding-grid">
+            ${kpi('Fault memory', errCount ? errLabel : incomplete ? 'Not read' : 'No stored errors',
+              errCount ? (errCount === 1 ? ' entry' : ' entries') : '',
+              incomplete ? 'Fault check incomplete' : errCount ? 'details below' : '',
+              errCount ? chip('Needs attention', 'chip--warn') : '')}
+            ${kpi('Service interval', serviceText(d.service), '',
+              d.service.readState !== 'read' ? '' : d.service.set ? 'stored reminder' : 'no reminder active',
+              serviceDue ? chip('Service due', 'chip--warn') : '')}
+            ${kpi('Total distance', d.odoKm != null ? NF1.format(d.odoKm) : '–', d.odoKm != null ? ' km' : '', d.odoMotorKm != null ? `Motor: ${fmtKm(d.odoMotorKm)}` : '')}
+            ${kpi('Bike light', d.light.available == null ? 'Not read' : d.light.available ? fmtW(d.light.powerW) : 'Off', '',
+              d.light.available === false ? 'Light output not enabled' : '', lightChip)}
+          </div>
+          <details class="core-readings" id="coreReadings"></details>
+        </section>
+        <div class="card pack-list">
+          ${packOverview(d, d.battery2 ? 'Battery 1' : 'Battery')}
+          ${d.battery2 ? packOverview(d.battery2, 'Battery 2') : ''}
         </div>
       </div>
 
+      ${d.issuesScanned || errCount ? `<div class="section" id="issues"><div class="section__head"><div><h2 class="section__title">Fault memory</h2>
+          <p class="section__sub">${errCount ? `${esc(errLabel)} stored entr${errCount === 1 ? 'y' : 'ies'}${d.issuesTruncated ? ' (capped at 40 per component)' : ''} · error codes as shown in the Bosch apps` : incomplete ? 'Fault check incomplete' : 'No stored errors'}</p></div>
+          <div class="log-actions">${W.canMutate && errCount ? `<button class="btn btn--ghost btn--sm" data-act="clearIssues" title="Experimental: sends DELETE_ALL_ISSUES / DELETE_ISSUE RPCs">Clear fault memory (experimental)</button>${chipsRow(opChip('CLEAR_ISSUES'))}` : ''}${catalogBtn()}</div></div>
+        ${errCount ? `<div class="issues">${d.issues.map(issueCard).join('')}</div>` : ''}
+      </div>` : ''}
       <div id="batteryCheck"></div>
       <div class="section">
         <div class="section__head"><div><h2 class="section__title">Components</h2><p class="section__sub">Detected system components with part number and software version</p></div></div>
         <div class="grid grid--comp">${compCards}</div>
         ${missingExtras.length ? `<p class="section__sub" style="margin-top:12px">Not installed: ${missingExtras.map((c) => `${esc(c.type)} (${esc(c.hint)})`).join(' · ')}</p>` : ''}
       </div>
-
-      ${d.issuesScanned || errCount ? `<div class="section" id="issues"><div class="section__head"><div><h2 class="section__title">Fault memory ${experimentalChip()}</h2>
-          <p class="section__sub">${errCount ? `${esc(errLabel)} stored entr${errCount === 1 ? 'y' : 'ies'}${d.issuesTruncated ? ' (capped at 40 per component)' : ''} · error codes as shown in the Bosch apps` : 'No stored errors'}</p></div>
-          <div class="log-actions">${W.canMutate && errCount ? `<button class="btn btn--ghost btn--sm" data-act="clearIssues" title="Experimental: sends DELETE_ALL_ISSUES / DELETE_ISSUE RPCs">Clear fault memory (experimental)</button>${chipsRow(opChip('CLEAR_ISSUES'))}` : ''}${catalogBtn()}</div></div>
-        ${errCount ? `<div class="issues">${d.issues.map(issueCard).join('')}</div>` : ''}
-      </div>` : ''}
 
       ${modes.length ? `<div class="section">
         <div class="section__head"><div><h2 class="section__title">Ride statistics</h2><p class="section__sub">Split by assistance mode, since first use</p></div></div>
@@ -898,8 +935,16 @@
         <div class="card table-wrap"><table class="t"><thead><tr><th>Config ID</th><th>Name</th></tr></thead><tbody>${d.extraModes.map((m) => `<tr><td class="mono">${esc(m.configId || '–')}</td><td>${esc(m.nameShort || m.nameLong || '–')}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
 
 
+      </div>
     `;
-    if (window.Bes3BatteryCheck) $('batteryCheck').innerHTML = window.Bes3BatteryCheck.render(d, modes);
+    const showChecks = snapshot => {
+      window.Bes3BatteryCheck?.mount($('batteryCheck'), snapshot);
+      window.Bes3ReadoutCheck?.mount($('coreReadings'), S.values, snapshot);
+    };
+    window.Bes3Workspace?.readout(el, W, registryEntries(), () => {
+      if (tab === 'read' && hasData()) showChecks(summary());
+    });
+    showChecks(d);
   }
 
   // ------------------------------------------------------------ WRITE view
@@ -928,7 +973,10 @@
   // The Write Lab draft is cleared whenever the session changes: a payload or a
   // typed register name must never survive a disconnect, a connection loss, a
   // demo switch or the opening of a saved readout.
+  const favourites = new Set();
   function resetWriteLabDraft() {
+    favourites.clear();
+    draft.advanced.favouritesOnly = false;
     draft.advanced.target = '';
     draft.advanced.payload = '';
     draft.advanced.search = '';
@@ -1026,6 +1074,11 @@
       toast('Remove this change and stage it again from its card');
       return;
     }
+    window.Bes3Workspace?.chooseTool('advCard');
+    draft.advanced.search = '';
+    draft.advanced.components = null;
+    draft.advanced.onlyRead = draft.advanced.favouritesOnly = false;
+    draft.advanced.cursor = -1;
     draft.advanced.target = item.key;
     draft.advanced.payload = item.step.value || item.step.bytes || '';
     removePending(key);
@@ -1135,16 +1188,22 @@
   function writeLabFiltered() {
     const active = writeLabActiveComponents();
     const q = String(draft.advanced.search || '').trim().toLowerCase();
-    const onlyRead = !!draft.advanced.onlyRead;
-    const key = Array.from(active).sort().join(',') + '|' + q + '|' + (onlyRead ? 'read' : 'all');
-    if (writeLabFilteredCache && writeLabFilteredCache.key === key) return writeLabFilteredCache.list;
-    const list = genericTargets()
-      .filter((e) => active.has(e.component))
-      .filter((e) => !q || `${e.label} ${e.name} ${e.component} 0x${e.address.toString(16)}`.toLowerCase().includes(q))
-      .filter((e) => !onlyRead || !!(S.values[genericTargetKey(e)] && S.values[genericTargetKey(e)].status === 'ok'))
-      .sort((a, b) => String(a.label).localeCompare(String(b.label)));
-    writeLabFilteredCache = { key, list };
-    return list;
+    // Cache registry matches only. Session values can change after any read.
+    const key = Array.from(active).sort().join(',') + '|' + q;
+    if (writeLabFilteredCache?.key !== key) {
+      const terms = q.split(/[\s._-]+/).filter(Boolean);
+      const list = genericTargets().filter(e => {
+        if (!active.has(e.component)) return false;
+        const text = `${e.label} ${e.name} ${e.component} 0x${e.address.toString(16)} ${e.kind || ''}`.toLowerCase();
+        return terms.every(term => text.includes(term));
+      }).sort((a, b) => String(a.label).localeCompare(String(b.label)));
+      writeLabFilteredCache = { key, list };
+    }
+    return writeLabFilteredCache.list.filter(e => {
+      const id = genericTargetKey(e);
+      return (!draft.advanced.onlyRead || S.values[id]?.status === 'ok') &&
+        (!draft.advanced.favouritesOnly || favourites.has(id));
+    });
   }
   function writeLabOptionText(e) {
     const t = POLICY.genericTier(e.component, e.name);
@@ -1153,7 +1212,7 @@
     if (t.tier === 'registry-readonly') tags.push('read-only');
     if (!entryReadable(e)) tags.push('write-only');
     const kind = e.kind || 'unknown';
-    return `${e.label} — ${e.component}.${e.name} (0x${e.address.toString(16)}) · ${kind}${tags.length ? ' — ' + tags.join(', ') : ''}`;
+    return `${favourites.has(genericTargetKey(e)) ? '★ ' : ''}${e.label} — ${e.component}.${e.name} (0x${e.address.toString(16)}) · ${kind}${tags.length ? ' — ' + tags.join(', ') : ''}`;
   }
   // The visible result list is the picker. It is updated in place while typing
   // so the search field keeps focus; selecting an item is a deliberate click or
@@ -1174,10 +1233,18 @@
       b.onclick = () => selectWriteLabEntry(b.dataset.wlkey);
     });
   }
+  function matchHint(count) {
+    return 'Arrow keys and Enter, or click. ' + count + (count === 1 ? ' match.' : ' matches.');
+  }
   function refreshWriteLabResults() {
     const box = $('wlResults');
     if (!box) return;
-    box.innerHTML = writeLabResultsHtml(writeLabFiltered(), draft.advanced.target, draft.advanced.cursor);
+    const entries = writeLabFiltered();
+    const hint = $('wlMatches');
+    if (hint) hint.textContent = matchHint(entries.length);
+    const star = $('wlStar');
+    if (star) star.disabled = !writeLabEntry();
+    box.innerHTML = writeLabResultsHtml(entries, draft.advanced.target, draft.advanced.cursor);
     const search = $('wlSearch');
     if (search) {
       const active = draft.advanced.cursor >= 0 ? box.children[draft.advanced.cursor] : null;
@@ -1357,8 +1424,7 @@
     let hex = typeof cur.hex === 'string' ? cur.hex : '';
     if (!hex && entry.kind === 'bool') hex = cur.value ? '08 01' : '08 00';
     if (!hex && (entry.kind === 'uint' || entry.kind === 'normFactor') && typeof cur.value === 'number') {
-      const raw = entry.kind === 'normFactor' ? Math.round(cur.value * (entry.factor || 1)) : Math.round(cur.value);
-      hex = W.util.toHex(W.util.encodeEnumArg(raw));
+      hex = W.util.toHex(W.util.encodeLabNumber(entry, String(cur.value)));
     }
     if (!hex && entry.kind === 'string' && typeof cur.value === 'string') hex = W.util.toHex(W.util.encodeStringArg(cur.value));
     if (!hex && entry.kind === 'enum' && (typeof cur.value === 'number' || typeof cur.value === 'string')) {
@@ -1486,17 +1552,21 @@
   function serviceTarget() {
     const d = summary();
     const o = draft.service.option;
-    const odoM = (d.odoKm || 0) * 1000;
+    const odoM = Number.isFinite(d.odoKm) ? Math.round(d.odoKm * 1000) : NaN;
+    const targetDistance = km => {
+      const metres = Math.round(odoM + km * 1000);
+      return Number.isSafeInteger(metres) && metres > odoM && metres <= 0xffffffff ? metres : 0;
+    };
     if (o === 'year') {
       const t = new Date(); t.setFullYear(t.getFullYear() + 1); t.setHours(12, 0, 0, 0);
       return { timestamp: Math.floor(t.getTime() / 1000), odometer: 0 };
     }
-    if (o === 'km') return { timestamp: 0, odometer: Math.round(odoM + 1500 * 1000) };
+    if (o === 'km') return { timestamp: 0, odometer: targetDistance(1500) };
     if (o === 'custom') {
       const rawTs = draft.service.date ? Math.floor(new Date(draft.service.date + 'T12:00:00').getTime() / 1000) : 0;
       const ts = Number.isFinite(rawTs) ? rawTs : 0;
-      const km = parseFloat(String(draft.service.km).replace(',', '.'));
-      return { timestamp: ts, odometer: Number.isFinite(km) && km > 0 ? Math.round(odoM + km * 1000) : 0 };
+      const km = Number(String(draft.service.km).replace(',', '.'));
+      return { timestamp: ts, odometer: targetDistance(km) };
     }
     return { timestamp: 0, odometer: 0 };
   }
@@ -1597,7 +1667,7 @@
     const writeLabCard = `<details class="card wcard wcard--full wcard--collapse" id="advCard" ${draft.cards.lab ? 'open' : ''}>
       <summary class="wcard__head" aria-labelledby="advTitle">
         <span class="wcard__icon wcard__icon--card">${ICON.card.lab}</span>
-        <div style="flex:1 1 auto;min-width:0"><h2 class="wcard__title" id="advTitle">Write Lab ${cardChip('lab')}</h2>
+        <div style="flex:1 1 auto;min-width:0"><h2 class="wcard__title" id="advTitle">Write Lab</h2>
           <p class="wcard__sub">One register at a time. The target always comes from the address registry, never from a typed address. One batch; each write re-read. No retry, no rollback.</p></div>
         <span class="card-chevron" aria-hidden="true"></span>
       </summary>
@@ -1609,11 +1679,15 @@
           </div>
           <label class="form form--compact"><span class="field__label" style="margin:0">Search a field by name</span>
             <input class="input" id="wlSearch" type="search" role="combobox" autocomplete="off" placeholder="Search a field by name…" value="${esc(draft.advanced.search)}" aria-controls="wlResults" aria-autocomplete="list" aria-expanded="true" aria-haspopup="listbox"${draft.advanced.cursor >= 0 ? ` aria-activedescendant="wlOpt${draft.advanced.cursor}"` : ''}></label>
+          <div class="lab-filters">
+          <label class="check"><input type="checkbox" id="wlFavourites" ${draft.advanced.favouritesOnly ? 'checked' : ''}> Favourites only</label>
           <label class="check"><input type="checkbox" id="wlOnlyRead" ${draft.advanced.onlyRead ? 'checked' : ''}> Only registers already read in this session</label>
+          </div>
           <div class="form form--compact">
             <div class="field__label" style="margin:0">Register</div>
             <div id="wlResults" role="listbox" aria-label="Matching registers" style="display:grid;gap:4px;max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:var(--r);padding:4px">${resultsHtml}</div>
-            <span class="field__hint">Arrow keys and Enter, or click. ${filtered.length} match${filtered.length === 1 ? '' : 'es'}.</span>
+            <span class="field__hint" role="status" id="wlMatches">${esc(matchHint(filtered.length))}</span>
+            <button type="button" class="btn btn--ghost btn--sm" id="wlStar" aria-pressed="${favourites.has(draft.advanced.target)}" ${advEntry ? '' : 'disabled'}><span aria-hidden="true">${favourites.has(draft.advanced.target) ? '★' : '☆'}</span> Favourite for this session</button>
           </div>
           <div class="status-row" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">
             <div class="status-cell"><div class="status-cell__k">Selected register</div><div class="status-cell__v mono break-any">${advEntry ? esc(advEntry.component + '.' + advEntry.name) : '–'}</div></div>
@@ -1667,13 +1741,22 @@
       ${isBle ? `<div class="notice conn-banner" role="note">${ICON.info}<div class="conn-banner__text"><strong>Bluetooth (MCSP) connection.</strong> Writes use the same verified path as USB with extended read-back timing. Latency is higher than USB — allow extra time for each confirmation.</div></div>` : ''}
       ${demoNote}
       ${authNotice}
+      <header class="write-context">
+        <div><span class="bike__brand">${esc(d.brand || 'Bosch Smart System')}</span>
+          <h1 class="bike__name">${esc(d.line || 'eBike')}</h1></div>
+        <div><span>Total distance</span><strong>${d.odoKm == null ? '–' : fmtKm(d.odoKm)}</strong></div>
+        <div><span>Pending changes</span><strong>${escNum(pending.length)}</strong></div>
+        <p class="write-notice">${ICON.warn}<span>All writes are experimental.</span></p>
+      </header>
       ${pendingPanel()}
       <div class="tech-toggle"><label class="check"><input type="checkbox" id="techDetails" ${tech ? 'checked' : ''}> Technical details (hex &amp; addresses)</label></div>
-      <div class="section writer">
+      <div class="write-layout">
+        <nav class="tool-list card" aria-label="Tools"></nav>
+        <div class="section writer">
         <details class="card wcard wcard--collapse" id="lightCard" ${draft.cards.light ? 'open' : ''}>
           <summary class="wcard__head" aria-labelledby="lightTitle">
             <span class="wcard__icon wcard__icon--card">${ICON.card.light}</span>
-            <div style="flex:1 1 auto;min-width:0"><h2 class="wcard__title" id="lightTitle">Bike light ${cardChip('light')}</h2>
+            <div style="flex:1 1 auto;min-width:0"><h2 class="wcard__title" id="lightTitle">Bike light</h2>
               <p class="wcard__sub">Runtime switch, installed flag, startup mode, power rating.</p></div>
             <span class="card-chevron" aria-hidden="true"></span>
           </summary>
@@ -1751,7 +1834,7 @@
         <details class="card wcard wcard--collapse" id="svcCard" ${draft.cards.service ? 'open' : ''}>
           <summary class="wcard__head" aria-labelledby="svcTitle">
             <span class="wcard__icon wcard__icon--card">${ICON.card.service}</span>
-            <div style="flex:1 1 auto;min-width:0"><h2 class="wcard__title" id="svcTitle">Service interval ${cardChip('service')}</h2>
+            <div style="flex:1 1 auto;min-width:0"><h2 class="wcard__title" id="svcTitle">Service interval</h2>
               <p class="wcard__sub">Set or clear the next service reminder.</p></div>
             <span class="card-chevron" aria-hidden="true"></span>
           </summary>
@@ -1762,12 +1845,12 @@
             </div>
             <div class="options" role="radiogroup" aria-label="Service reminder">
               ${opt('year', 'In one year', `Reminder on ${nextYear}`, so)}
-              ${opt('km', 'After another 1,500 km', `Reminder at ${NF0.format((d.odoKm || 0) + 1500)} km`, so)}
-              <label class="opt"><input type="radio" name="svc" value="custom" ${so === 'custom' ? 'checked' : ''} ${canEdit ? '' : 'disabled'}>
-                <div><div class="opt__t">Custom</div><div class="opt__d">Date and/or additional kilometres</div></div>
+              ${opt('km', 'After another 1,500 km', d.odoKm == null ? 'Check the odometer and distance.' : `Reminder at ${NF0.format(d.odoKm + 1500)} km`, so)}
+              <div class="opt"><input type="radio" id="svcCustom" name="svc" value="custom" ${so === 'custom' ? 'checked' : ''} ${canEdit ? '' : 'disabled'}>
+                <label for="svcCustom"><span class="opt__t">Custom</span><span class="opt__d">Date and/or additional kilometres</span></label>
                 ${so === 'custom' ? `<div class="opt__extra"><label>Date<input class="input" type="date" id="svcDate" value="${esc(draft.service.date)}" min="${localISODate()}"></label>
                   <label>additional km<input class="input" type="number" id="svcKm" min="1" step="1" placeholder="e.g. 2000" value="${esc(draft.service.km)}"></label></div>` : ''}
-              </label>
+              </div>
               ${opt('delete', 'Clear service interval', 'Removes both date and distance targets', so, 'opt--danger')}
             </div>
             <p class="field__hint" id="svcPresetNote">Presets set one target and clear the other. Custom sets either or both.</p>
@@ -1783,7 +1866,7 @@
         <details class="card wcard wcard--collapse" id="portCard" ${draft.cards.ports ? 'open' : ''}>
           <summary class="wcard__head" aria-labelledby="portTitle">
             <span class="wcard__icon wcard__icon--card">${ICON.card.ports}</span>
-            <div style="flex:1 1 auto;min-width:0"><h2 class="wcard__title" id="portTitle">Power ports ${cardChip('ports')}</h2>
+            <div style="flex:1 1 auto;min-width:0"><h2 class="wcard__title" id="portTitle">Power ports</h2>
               <p class="wcard__sub">Enable / disable the two accessory power-port registers.</p></div>
             <span class="card-chevron" aria-hidden="true"></span>
           </summary>
@@ -1801,7 +1884,7 @@
         <details class="card wcard wcard--full wcard--collapse" id="idCard" ${draft.cards.id ? 'open' : ''}>
           <summary class="wcard__head" aria-labelledby="idTitle">
             <span class="wcard__icon wcard__icon--card">${ICON.card.id}</span>
-            <div style="flex:1 1 auto;min-width:0"><h2 class="wcard__title" id="idTitle">ID conflict &amp; System ID sync ${cardChip('id')}</h2>
+            <div style="flex:1 1 auto;min-width:0"><h2 class="wcard__title" id="idTitle">ID conflict &amp; System ID sync</h2>
               <p class="wcard__sub">${esc(tech ? ID_SUBTITLE_WITH_ADDR : 'Compares BIKE_ID in the drive unit and control unit.')}</p></div>
             <span class="card-chevron" aria-hidden="true"></span>
           </summary>
@@ -1826,7 +1909,7 @@
         <details class="card wcard wcard--full wcard--collapse" id="preferences" ${draft.cards.preferences ? 'open' : ''}>
           <summary class="wcard__head" aria-labelledby="preferenceTitle">
             <span class="wcard__icon wcard__icon--card">${ICON.card.preferences}</span>
-            <div><h2 class="wcard__title" id="preferenceTitle">Display and ride settings ${cardChip('preferences')}</h2>
+            <div><h2 class="wcard__title" id="preferenceTitle">Display and ride settings</h2>
               <p class="wcard__sub">Start mode, language, units, clock and walk assist</p></div>
           </summary>
           <div class="wcard__body">
@@ -1835,7 +1918,9 @@
           </div>
         </details>
         ${writeLabCard}
-      </div>`;
+      </div></div>`;
+    window.Bes3Workspace?.tools(el, CARD_IDS, draft.cards);
+    updatePendingCount();
     bindWrite();
     const settings = $('preferences');
     if (settings && window.Bes3Preferences) {
@@ -1863,6 +1948,7 @@
             draft.service = { option: 'custom', date: date ? localISODate(date) : '', km };
           }
           for (const key of Object.keys(cards)) draft.cards[key] = true;
+          window.Bes3Workspace?.chooseTool(Object.keys(CARD_IDS).find(id => cards[CARD_IDS[id]]) || 'preferences');
           renderWrite();
           toast('Review and stage each restored form.');
         });
@@ -1871,7 +1957,7 @@
   function serviceValid(t) {
     const o = draft.service.option;
     if (o === 'delete') return true;
-    return !!(t.timestamp || t.odometer);
+    return !!(t.timestamp || t.odometer) && serviceReasons(t).length === 0;
   }
   // The unmet reasons behind the Service interval button. The conditions are
   // exactly the ones serviceValid() uses; this only explains them, like the
@@ -1884,13 +1970,13 @@
     if (o === 'delete') {
       return reasons;
     }
-    if (!t.timestamp && !t.odometer) {
-      reasons.push(o === 'custom' ? 'Enter a valid date, an additional distance, or both.' : 'Choose a valid reminder option.');
-    } else if (o === 'custom') {
-      const kmText = String(draft.service.km == null ? '' : draft.service.km).trim();
-      const km = parseFloat(kmText.replace(',', '.'));
-      if (kmText && !(Number.isFinite(km) && km > 0)) reasons.push('The additional distance must be a positive number.');
-      if (draft.service.date && Number.isNaN(new Date(draft.service.date + 'T12:00:00').getTime())) reasons.push('The date is not valid.');
+    if (o === 'km' && !t.odometer) reasons.push('Check the odometer and distance.');
+    if (o === 'custom') {
+      const kmText = String(draft.service.km ?? '').trim();
+      if (!draft.service.date && !kmText) reasons.push('Enter a valid date, an additional distance, or both.');
+      if (kmText && !t.odometer) reasons.push('Check the odometer and distance.');
+      if (draft.service.date && (!t.timestamp || draft.service.date < localISODate() ||
+          localISODate(new Date(t.timestamp * 1000)) !== draft.service.date)) reasons.push('The date is not valid.');
     }
     return reasons;
   }
@@ -1926,8 +2012,27 @@
     const num = $('lPower'); if (num) num.onchange = () => { const w = parseFloat(String(num.value).replace(',', '.')); if (Number.isFinite(w)) setPower(w); else renderWrite(); };
     document.querySelectorAll('[data-preset]').forEach((b) => { b.onclick = () => setPower(parseFloat(b.dataset.preset)); });
     document.querySelectorAll('input[name="svc"]').forEach((r) => { r.onchange = () => { draft.service.option = r.value; renderWrite(); }; });
-    const sd = $('svcDate'); if (sd) sd.onchange = () => { draft.service.date = sd.value; renderWrite(); };
-    const sk = $('svcKm'); if (sk) sk.onchange = () => { draft.service.km = sk.value; renderWrite(); };
+    const sd = $('svcDate'), sk = $('svcKm');
+    if (sd && sk) {
+      // Preserve focus and the native calendar while the user edits a date.
+      const refreshReminder = () => {
+        draft.service.date = sd.value;
+        draft.service.km = sk.value;
+        const target = serviceTarget();
+        const reasons = serviceReasons(target);
+        if (sd.validity?.badInput) reasons.push('The date is not valid.');
+        if (sk.validity?.badInput) reasons.push('Check the odometer and distance.');
+        const card = $('svcCard');
+        const preview = card.querySelector('.diff .to');
+        if (preview) {
+          preview.textContent = serviceTargetText(target);
+          preview.parentNode.className = serviceText(summary().service) === preview.textContent ? 'diff__row' : 'diff__row changed';
+        }
+        $('svcReasons').textContent = reasons.length ? 'Next: ' + reasons.join(' → ') : 'All conditions met.';
+        card.querySelector('[data-act="svcApply"]').disabled = reasons.length > 0 || !serviceValid(target);
+      };
+      sd.oninput = sk.oninput = refreshReminder;
+    }
     document.querySelectorAll('[data-port-set]').forEach((btn) => {
       btn.onclick = () => { draft.ports[btn.dataset.portKey] = btn.dataset.portSet; renderWrite(); };
     });
@@ -1973,7 +2078,7 @@
       };
       wlSearch.onkeydown = (ev) => {
         const list = writeLabFiltered();
-        if (!list.length) return;
+        if (!list.length && ev.key !== 'Escape') return;
         if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
           ev.preventDefault();
           const step = ev.key === 'ArrowDown' ? 1 : -1;
@@ -1997,11 +2102,31 @@
       };
     }
     bindWriteLabResults();
+    const star = $('wlStar');
+    if (star) star.onclick = () => {
+      const entry = writeLabEntry();
+      if (!entry) return;
+      const key = genericTargetKey(entry);
+      if (favourites.has(key)) favourites.delete(key);
+      else favourites.add(key);
+      if (draft.advanced.favouritesOnly) renderWrite();
+      else {
+        star.setAttribute('aria-pressed', String(favourites.has(key)));
+        const icon = star.querySelector('span');
+        if (icon) icon.textContent = favourites.has(key) ? '★' : '☆';
+        refreshWriteLabResults();
+      }
+    };
+    const favouriteFilter = $('wlFavourites');
+    if (favouriteFilter) favouriteFilter.onchange = () => {
+      draft.advanced.favouritesOnly = favouriteFilter.checked;
+      draft.advanced.cursor = -1;
+      renderWrite();
+    };
     const wlOnlyRead = $('wlOnlyRead');
     if (wlOnlyRead) wlOnlyRead.onchange = () => {
       draft.advanced.onlyRead = wlOnlyRead.checked;
       draft.advanced.cursor = -1;
-      writeLabFilteredCache = null;
       renderWrite();
     };
     const wlUseCurrent = $('wlUseCurrent');
@@ -2024,14 +2149,7 @@
     const wlBool = $('wlBool');
     if (wlBool) wlBool.onchange = () => setRaw(wlBool.checked ? [0x08, 0x01] : [0x08, 0x00]);
     const wlNumber = $('wlNumber');
-    if (wlNumber) wlNumber.oninput = () => {
-      if (wlNumber.value.trim() === '') return;
-      const n = Number(wlNumber.value);
-      if (!Number.isFinite(n)) return;
-      const entry = writeLabEntry();
-      const raw = entry && entry.kind === 'normFactor' ? Math.round(n * (entry.factor || 1)) : Math.round(n);
-      setRaw(W.util.encodeEnumArg(raw));
-    };
+    if (wlNumber) wlNumber.oninput = () => setRaw(W.util.encodeLabNumber(writeLabEntry(), wlNumber.value));
     const wlText = $('wlText');
     if (wlText) wlText.oninput = () => setRaw(W.util.encodeStringArg(wlText.value));
     const wlEnum = $('wlEnum');
@@ -2039,7 +2157,7 @@
     const wlTime = $('wlTime');
     if (wlTime) wlTime.onchange = () => {
       const t = Date.parse(wlTime.value);
-      if (Number.isFinite(t)) setRaw(W.util.encodeField1Varint(Math.floor(t / 1000)));
+      setRaw(Number.isFinite(t) ? W.util.encodeSignedArg(Math.floor(t / 1000)) : []);
     };
     updateWriteLabAvailability();
   }
@@ -2151,6 +2269,7 @@
   async function applyService() {
     if (!requireAuthorized()) return;
     const tgt = serviceTarget();
+    if (!serviceValid(tgt)) return;
     const del = draft.service.option === 'delete';
     if (del) {
       // Clear needs the current value to be known before the clear is staged.
@@ -2564,6 +2683,9 @@
   }
 
   async function runStepsModal(title, steps, successText, token) {
+    const plan = steps.map(approvalInfo);
+    const completed = [];
+    let started = -1;
     let resolveDone;
     const done = new Promise((r) => { resolveDone = r; });
     // The user already approved the visible batch in the pending panel. This
@@ -2590,112 +2712,71 @@
     try {
       window.Bes3Snapshots?.beforeChange(anonymize => W.exportState({ anonymize }), toast);
       results = await W.runPlan(steps, ({ index, phase, result }) => {
+        if (phase === 'start') started = index;
+        else {
+          completed[index] = result;
+          // Capture the decoded service read-back now, before another step or session can replace it.
+          if (steps[index].op === 'SERVICE_DUE' && token === W.authorizationToken &&
+              (result.after === 'set' || result.after === 'not set')) {
+            const entry = V('RemoteControl.SERVICE_DUE');
+            if (entry?.status === 'ok' && entry.value) plan[index].serviceReadback = serviceTargetText(entry.value);
+          }
+        }
         const li = lis()[index]; if (!li) return;
         if (phase === 'start') li.dataset.s = 'run';
         else {
           li.dataset.s = result.applied ? 'ok' : 'fail';
           li.querySelector('.ic').innerHTML = result.applied ? ICON.check : ICON.x;
-          const ack = result.ackStatus ? `ack ${result.ackStatus}` : (result.statusName || 'no response');
-          li.querySelector('.res').textContent = result.applied ? `verified: ${result.after}`
-            : result.declined ? 'declined — nothing sent'
-              : result.sessionChanged ? 'blocked — session changed'
-                : result.blocked ? 'blocked — not authorized'
-                  : (result.error || `not applied (${ack})`);
+          li.querySelector('.res').textContent = window.Bes3WriteReview.outcome(result);
         }
       }, options);
     } catch (err) {
-      // A plan can throw before it sends anything (for example when another
-      // write plan still holds the lock). The modal must not stay on
-      // "Please wait …" and the error has to be visible.
-      planError = (err && err.message) ? err.message : String(err);
+      // Preserve completed rows if a later callback or plan operation throws.
+      planError = err?.message || String(err);
+      results = completed;
+      if (started >= 0 && !results[started]) results[started] = { applied: false, error: planError };
     }
-    lis().forEach((li, i) => { if (i >= results.length) { li.dataset.s = 'skip'; li.querySelector('.res').textContent = 'skipped'; } });
-    const allOk = !planError && results.length === steps.length && results.every((r) => r.applied);
-    const someOk = !planError && results.some((r) => r.applied);
-    const failed = results.find((r) => !r.applied);
-    // "No further steps were sent" is only accurate when the batch actually
-    // stopped on the failure. If the step declared continueOnFailure the batch
-    // kept going, so omit that clause.
-    const failedStep = failed ? steps[results.indexOf(failed)] : null;
-    const batchStopped = !failedStep || !failedStep.continueOnFailure;
-    const okHead = S.demo ? 'Confirmed in simulation.' : 'Confirmed by read-back.';
-    const okTail = S.demo ? 'The simulated bike matched every requested value.' : 'Every value was re-read from the eBike and matched.';
-    const partialTail = someOk ? ` ${results.filter((r) => r.applied).length} of ${results.length} step${results.length === 1 ? '' : 's'} confirmed by read-back.` : '';
+    const review = window.Bes3WriteReview.review(plan, results);
+    if (token === W.authorizationToken) reportView.recordBatch(review.rows);
+    const allOk = !planError && review.total > 0 && review.verified === review.total;
+    const heading = allOk ? (S.demo ? 'Confirmed in simulation.' : 'Confirmed by read-back.')
+      : review.verified ? 'Partially confirmed' : 'Change not confirmed';
     const runResult = $('runResult');
-    if (runResult) runResult.innerHTML = planError
-      ? `<div class="notice notice--bad">${ICON.warn}<div><strong>Nothing was written.</strong> ${esc(planError)}</div></div>`
-      : allOk
-        ? `<div class="notice notice--ok">${ICON.check}<div><strong>${okHead}</strong> ${esc(successText() || okTail)}</div></div>`
-        : `<div class="notice notice--bad">${ICON.warn}<div><strong>${failed && failed.declined ? 'Declined:' : failed && failed.sessionChanged ? 'Session changed:' : failed && failed.blocked ? 'Blocked:' : failed && failed.interrupted ? 'Unverified:' : 'Not confirmed:'}</strong> ${esc(failed ? failed.label : '')}. ${failed && failed.blocked ? esc(failed.error || 'Experimental writes are not enabled.') : failed && failed.interrupted ? esc(failed.reason || 'The session changed during the write, so the result is unverified.') : failed && failed.acked ? `The eBike acknowledged the write${failed.ackStatus && failed.ackStatus !== 'SUCCESS' ? ' (' + esc(failed.ackStatus) + ')' : ''}, but re-reading did not confirm the value. Acknowledgment alone is not proof of application.` : `The bike did not acknowledge the write${failed && failed.ackStatus ? ' (' + esc(failed.ackStatus) + ')' : ''} and the read-back did not confirm the value, so whether the eBike applied it is unknown.`}${batchStopped ? ' No further steps were sent.' : partialTail} See the session log for details.</div></div>`;
-    const btn = $('runClose'); if (btn) { btn.disabled = false; btn.textContent = 'Done'; }
-    const cancelBtn = $('runCancel'); if (cancelBtn) cancelBtn.remove();
-    toast(allOk ? (S.demo ? 'Confirmed in simulation' : 'Confirmed by read-back') : (planError ? 'Nothing was written' : failed && failed.declined ? 'Write declined — nothing sent' : failed && failed.sessionChanged ? 'Blocked — session changed' : failed && failed.blocked ? 'Blocked — not authorized' : 'Change not confirmed'));
+    if (runResult && batchApproved) {
+      const progress = $('runSteps');
+      if (progress) progress.hidden = true;
+      runResult.innerHTML = `<div class="notice ${allOk ? 'notice--ok' : 'notice--warn'}">
+        <div><strong>${esc(heading)}</strong>
+          <div class="review-count"><span>Verified</span> <b>${escNum(review.verified)} / ${escNum(review.total)}</b></div>
+          ${allOk ? `<p>${esc(successText())}</p>` : ''}
+          ${planError ? `<p>${esc(planError)}</p>` : ''}
+          ${review.skipped ? '<p>No further steps were sent.</p>' : ''}
+        </div></div>
+        <ol class="write-review">${review.rows.map(row => `<li>
+          <div class="review-heading"><strong>${esc(row.label)}</strong>
+            <span class="chip ${row.status === 'Verified' ? 'chip--ok' : row.status === 'Skipped' ? '' : 'chip--warn'}">${esc(row.status)}</span></div>
+          <dl><div><dt>Before</dt><dd>${esc(row.before)}</dd></div>
+              <div><dt>Requested</dt><dd>${esc(row.requested)}</dd></div>
+              <div><dt>Read-back</dt><dd>${esc(row.after)}</dd></div></dl>
+          ${row.note ? `<p class="field__hint">${esc(row.note)}</p>` : ''}
+        </li>`).join('')}</ol>`;
+      const btn = $('runClose'); if (btn) { btn.disabled = false; btn.textContent = 'Done'; }
+      const cancelBtn = $('runCancel'); if (cancelBtn) cancelBtn.remove();
+    }
+    toast(heading);
     await done;
     render();
     return results;
   }
 
   // ------------------------------------------------------------ REPORT
-  const reportOpts = { ref: '', notes: '', anonymize: false };
-  let reportUrl = null;
-  function renderReport() {
-    const el = $('view-report');
-    el.innerHTML = `${connBanner()}<div class="section report">
-      <div class="card">
-        <h2 class="section__title">Diagnostic report</h2>
-        <p class="section__sub" style="margin-bottom:20px">Multi-page A4 PDF.</p>
-        <div class="form">
-          <label>Customer reference<input class="input" id="rRef" placeholder="e.g. name, job number or frame number" value="${esc(reportOpts.ref)}"></label>
-          <label>Notes<textarea id="rNotes" placeholder="e.g. light enabled, 6.0 W">${esc(reportOpts.notes)}</textarea></label>
-          <label class="check"><input type="checkbox" id="rAnon" ${reportOpts.anonymize ? 'checked' : ''}> Anonymize identifiers (serial numbers, IDs, key lock number)</label>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
-            <button class="btn btn--primary" data-act="pdfDownload">Download PDF</button>
-            <button class="btn btn--ghost" data-act="pdfPreview">Refresh preview</button>
-          </div>
-        </div>
-      </div>
-      <div class="report__preview" id="pdfPreview"><div class="report__empty">Generating preview …</div></div>
-    </div>`;
-    window.Bes3PrintReport?.mount(el.querySelector('.form'), summary);
-    $('rRef').oninput = (e) => { reportOpts.ref = e.target.value; };
-    $('rNotes').oninput = (e) => { reportOpts.notes = e.target.value; };
-    $('rAnon').onchange = (e) => { reportOpts.anonymize = e.target.checked; previewPdf(); };
-    previewPdf();
-  }
-  function buildPdf() {
-    return window.Bes3WorkshopReport.build(summary(), { ...reportOpts, helpers: { fmtDate, fmtDateTime, serviceText, lightConfigLabel, partImg, NF0, NF1, NF2 } });
-  }
-  function previewPdf() {
-    const box = $('pdfPreview'); if (!box) return;
-    try {
-      const doc = buildPdf();
-      const nextUrl = URL.createObjectURL(doc.output('blob'));
-      if (reportUrl) URL.revokeObjectURL(reportUrl);
-      reportUrl = nextUrl;
-      box.innerHTML = `<iframe title="Diagnostic report preview" src="${reportUrl}#view=FitH"></iframe>`;
-    } catch (err) {
-      console.error(err);
-      box.innerHTML = `<div class="report__empty">Preview unavailable: ${esc(err.message)}</div>`;
-    }
-  }
-  function downloadPdf() {
-    try {
-      const doc = buildPdf();
-      const d = new Date();
-      const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      doc.save(`eBike-Diagnostic-Report-${stamp}.pdf`);
-      toast('Diagnostic report saved');
-    } catch (err) {
-      console.error(err);
-      toast(`Report could not be saved: ${err && err.message ? err.message : err}`);
-    }
-  }
+  const reportView = window.Bes3ReportView({ document, esc, connBanner, summary, partImg, localISODate, toast });
 
   // ------------------------------------------------------------ LOG
   const yn = (v) => (v === 'true' ? 'on' : v === 'false' ? 'off' : v);
   // The export options of the log view. The default is the same as the PDF
-  // report: nothing is anonymised until the user asks for it.
-  const exportOpts = { anonymize: false };
+  // report. Start with a shareable export.
+  const exportOpts = { anonymize: true };
   function renderLogRow(s) {
     return s.info
       ? `<tr><td class="mono">${esc(s.at.toLocaleTimeString('en-GB'))}</td><td>${esc(s.label)}</td><td></td><td></td><td>${chip('session start')}</td></tr>`
@@ -2722,8 +2803,9 @@
         <p class="field__hint" style="margin:6px 0 0">Full JSON and debug log contain identifiers and raw payload bytes. "Anonymise identifiers" masks them, reduces probe rows and removes payload/read-back bytes. The anonymised JSON can still be opened.</p>
       </div>
       <div class="card table-wrap">${rows ? `<table class="t"><thead><tr><th>Time</th><th>Action</th><th>Sent</th><th>Before → After</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="muted" style="padding:8px 4px">No changes in this session yet.</p>'}</div>
-    </div><div id="diagnosticScan"></div>${renderLogHistory()}
+    </div>${renderLogHistory()}
     <div class="section">
+      <div class="card" id="traceView"></div>
       <details id="debugLogDetails" class="card" style="padding:0">
         <summary style="padding:var(--s4);cursor:pointer;font-weight:600;list-style:none;display:flex;align-items:center;gap:var(--s2)">${ICON.info} Debug log (protocol trace)</summary>
         <div style="padding:0 var(--s4) var(--s4)">
@@ -2732,10 +2814,13 @@
         </div>
       </details>
     </div>`;
-    window.Bes3Snapshots?.mount(el, { capture: anonymize => W.exportState({ anonymize }) });
-    window.Bes3DiagnosticScan?.mount($('diagnosticScan'), W, registryEntries());
+    window.Bes3TraceView?.mount($('traceView'), window.Bes3DebugLog, registryEntries());
     const anon = $('exportAnon');
-    if (anon) anon.onchange = () => { exportOpts.anonymize = anon.checked; };
+    if (anon) anon.onchange = () => {
+      exportOpts.anonymize = anon.checked;
+      const pre = $('debugLogPre');
+      if (pre) pre.textContent = window.Bes3DebugLog?.getText({ anonymize: anon.checked }) || '';
+    };
     const details = $('debugLogDetails');
     if (details) details.addEventListener('toggle', () => {
       if (!details.open) return;
@@ -2830,11 +2915,12 @@
   // ------------------------------------------------------------ main render
   function render() {
     renderChrome();
+    updatePendingCount();
     if (S.mode === 'reading') { if (!$('readingLabel')) renderReading(); return; }
     if (!hasData()) return;
     if (tab === 'read') renderRead();
     if (tab === 'write') renderWrite();
-    if (tab === 'report') renderReport();
+    if (tab === 'report') reportView.render();
     if (tab === 'log') renderLog();
   }
 
@@ -2861,7 +2947,7 @@
   function riskWarning() {
     return modal({
       title: 'Before you connect',
-      body: `<p>Use Workshop on your own bike, at your own risk, only if legal where you live.</p>
+      body: `<div id="riskLanguage"></div><p>Use Workshop on your own bike, at your own risk, only if legal where you live.</p>
         <p>Reconfiguring your bike may leave it in an unexpected state and may void your warranty. Experimental changes are staged for review and applied as one visible batch. The light switch acts immediately. Changes are never retried and never rolled back automatically.</p>
         <p class="field__hint">Workshop uses a reverse-engineered protocol. It is not affiliated with, endorsed by, or supported by Bosch.</p>
         <label class="check" style="font-weight:600"><input type="checkbox" id="riskAccept"> I understand and accept these terms.</label>
@@ -2870,6 +2956,13 @@
         { label: 'Continue', value: true, cls: 'btn--primary', id: 'riskContinue', disabled: true },
       ],
       onOpen: () => {
+        const switcher = $('languageSwitch');
+        if (switcher?.cloneNode && $('riskLanguage')) {
+          const clone = switcher.cloneNode(true);
+          clone.id = 'languageAtStart';
+          $('riskLanguage').append(clone);
+          window.Bes3Workspace?.bindLanguage(clone);
+        }
         const cb = $('riskAccept'); const go = $('riskContinue');
         if (cb && go) cb.onchange = () => { go.disabled = !cb.checked; };
       },
@@ -2936,6 +3029,8 @@
   // A new session (disconnect, connection loss, demo switch, saved readout)
   // clears the draft and allows the consent dialog to appear again.
   function onSessionChange() {
+    window.Bes3Workspace?.reset();
+    reportView.reset();
     resetWriteLabDraft();
     resetPortDraft();
     resetCardState();
@@ -3003,10 +3098,8 @@
       ${ICON.info}
       <div>
         <strong>${esc(missingLabel)} ${missingUsb && missingBt ? 'are' : 'is'} not available in this browser.</strong>
-        The browser or platform may not support ${missingUsb && missingBt ? 'these APIs' : 'this API'}, or a browser or
-        organisation policy may restrict ${missingUsb && missingBt ? 'them' : 'it'}. No action is available here.
-        <br>If you expect support, check that you are using a recent version of
-        Chrome or Edge on Windows, macOS or Linux.
+        Your browser, device or organisation may restrict access.
+        <br>Try the latest Chrome or Edge on Windows, macOS or Linux.
       </div>
     </div>`;
   }
@@ -3162,7 +3255,11 @@
       else if (t.dataset.nav === 'start') { e.preventDefault(); if (hasData()) setTab('read'); }
       else if (t.dataset.act) {
         const a = t.dataset.act;
-        if (a === 'lightApply') await applyLight();
+        if (a === 'reviewService') {
+          window.Bes3Workspace?.chooseTool('svcCard');
+          setTab('write');
+        }
+        else if (a === 'lightApply') await applyLight();
         else if (a === 'svcApply') await applyService();
         else if (a === 'portRead') await readPortStates();
         else if (a === 'portApply') await applyPorts();
@@ -3170,8 +3267,8 @@
         else if (a === 'lightRefresh') await refreshLightState();
         else if (a === 'pendingApply') await applyPending();
         else if (a === 'pendingDiscard') discardPending();
-        else if (a === 'pdfDownload') downloadPdf();
-        else if (a === 'pdfPreview') previewPdf();
+        else if (a === 'pdfDownload') reportView.download();
+        else if (a === 'pdfPreview') reportView.preview();
         else if (a === 'loadPhotos') {
           const P = window.Bes3PartImages;
           if (P && typeof P.ensurePdfImages === 'function') {
@@ -3244,13 +3341,13 @@
     }
   };
   $('btnDisconnect').onclick = async () => {
+    onSessionChange();
     // Live Data keeps its last values as a stale snapshot; closing a saved
     // readout still clears everything.
     if (W.isLive || (S.bleLive && S.bleLive.active)) {
       await W.disconnect({ keepLiveStale: true });
       toast('Disconnected – data stays visible');
     } else {
-      onSessionChange();
       await W.closeReadout();
       render();
     }
@@ -3304,6 +3401,12 @@
   }
   window.addEventListener('beforeunload', (e) => { if (W.isLive && !S.demo) { e.preventDefault(); e.returnValue = ''; } });
 
+  window.Bes3Workspace?.bindLanguage($('languageSwitch'));
+  if ($('startBike') && window.Bes3BikeGeometry) $('startBike').innerHTML = bikeSvg();
+  document.addEventListener('bes3languagechange', () => {
+    reportView.syncLanguage(window.Bes3Locale.language);
+    if (hasData() && tab === 'report') reportView.render();
+  });
   window.Bes3WorkshopUI = { summary, render, setTab };
   // Load the private-tree embedded PDF images lazily. index.html must not name
   // that file because the public tree excludes it; a missing file is ignored

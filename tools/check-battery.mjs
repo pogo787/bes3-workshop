@@ -15,6 +15,12 @@ const modes = [
 ];
 const packs = [checkPack(primary), checkPack(secondary)];
 assert.deepEqual(estimate(packs, modes), { km: 30, rate: 12, remaining: 360 });
+assert.equal(estimate(packs, modes, 20).km, 24);
+assert.equal(estimate(packs, [modes[0]], 25).km, 27);
+assert.equal(estimate(packs, [modes[1]], 50).km, 10);
+for (const reserve of [-1, 101, Infinity, NaN]) assert.ok(estimate(packs, modes, reserve).reason);
+assert.ok(estimate(packs, [modes[2]], 20).reason);
+assert.doesNotMatch(render({ ...primary, modes: [] }), /type="range"/);
 assert.equal(estimate(packs.slice(0, 1), modes).km, 25);
 assert.equal(estimate([checkPack({ remainingWh: 0 })], modes).km, 0);
 assert.ok(estimate([packs[0], checkPack({})], modes).reason);
@@ -44,4 +50,29 @@ const html = render({ ...primary, battery2: secondary, modes });
 assert.match(html, /Battery 2/);
 assert.match(html, /30 km/);
 assert.doesNotMatch(render({ soh: '<img src=x>' }), /<img|NaN|Infinity|Battery 2/);
+assert.equal(checkPack({ deliveredWh: 5000, cycles: 10 }).whPerCycle, 500);
+assert.equal(checkPack({ deliveredWh: 0, cycles: 2 }).whPerCycle, 0);
+for (const cycles of [0, -1, null, NaN, '3']) assert.equal(checkPack({ deliveredWh: 10, cycles }).whPerCycle, null);
+assert.doesNotMatch(render({ deliveredWh: -2, cycles: 1 }), /Lifetime energy|Average per full cycle/);
+assert.match(render({ battery2: { deliveredWh: 2300, cycles: 5 } }), /Battery 2.*2.3 kWh.*460 Wh/s);
+
+await import('../web/workshop/readout-check.js');
+const { assess } = globalThis.Bes3ReadoutCheck;
+const ok = value => ({ status: 'ok', value });
+const values = {
+  'DriveUnit.ODOMETER': ok(0), 'RemoteControl.SERVICE_DUE': ok({ timestamp: 0 }),
+  'Battery.STATE_OF_CHARGE': ok(0), 'Battery.STATE_OF_HEALTH': ok(100),
+  'Battery.NUMBER_OF_FULL_CHARGE_CYCLES': ok(0), 'Battery.REMAINING_ENERGY': ok(0),
+};
+const summary = { issuesScanned: true, service: { readState: 'read' } };
+assert.equal(assess(values, summary).available, 7);
+const partial = assess({ ...values, 'Battery2.STATE_OF_CHARGE': ok(-1),
+  'Battery2.STATE_OF_HEALTH': { status: 'timeout', value: 95 },
+  'Battery2.REMAINING_ENERGY': { status: 'declined' },
+}, { ...summary, battery2: {}, issuesTruncated: true });
+assert.equal(partial.available, 6);
+assert.equal(partial.rows.length, 11);
+assert.equal(partial.rows[2].status, 'Partial readout');
+assert.deepEqual(partial.rows.slice(-4).map(row => row.status), ['Invalid reading', 'No response', 'Not read', 'Read declined']);
+assert.equal(assess({}, {}).available, 0);
 console.log('Battery check and assisted range fixtures passed.');

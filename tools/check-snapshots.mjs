@@ -42,4 +42,32 @@ assert.equal([...rows.keys()][0], 6);
 let captured = false;
 beforeChange(() => { captured = true; }, assert.fail);
 assert.equal(captured, false);
+const { trends } = window.Bes3Snapshots;
+const sample = (n, pack = '02 aa') => fixture({
+  'DriveUnit.SERIAL_NUMBER': { status: 'ok', hex: '01 ab' },
+  'Battery.SERIAL_NUMBER': { status: 'ok', hex: pack },
+  'DriveUnit.ODOMETER': { status: 'ok', value: 1000 * n },
+  'Battery.STATE_OF_HEALTH': { status: 'ok', value: 100 - n },
+  'Battery.NUMBER_OF_FULL_CHARGE_CYCLES': { status: 'ok', value: n },
+  'Battery.DELIVERED_WH_OVER_LIFETIME': { status: 'ok', value: n * 500 },
+});
+assert.equal(compare(fixture({ x: { display: '1', value: 1 } }), fixture({ x: { display: '1', value: 1.01 } }))[0].to, '1.01');
+assert.equal(trends(sample(3), sample(0)).warnings.length, 1);
+assert.equal(trends(sample(0), sample(3)).warnings.length, 0);
+const first = sample(0);
+const second = sample(2, '02 AA');
+assert.deepEqual(Array.from(trends(first, second).rows, r => r.delta), [2, -2, 2, 1]);
+assert.equal(trends(first, sample(3, '03 bb')).rows.length, 1);
+assert.equal(trends(first, { ...second, simulated: true }).rows.length, 0);
+assert.equal(trends(first, { ...second, anonymized: true }).rows.length, 0);
+assert.equal(trends({ ...first, generatedAt: '2026-03-02' }, { ...second, generatedAt: '2026-03-01' }).rows.length, 0);
+for (const hex of ['', '00 00', 'ff ff', '****', 'bb cc']) {
+  const other = sample(2);
+  other.values['DriveUnit.SERIAL_NUMBER'].hex = hex;
+  assert.equal(trends(first, other).rows.length, 0);
+}
+second.values['Battery.STATE_OF_HEALTH'].status = 'timeout';
+second.values['Battery.NUMBER_OF_FULL_CHARGE_CYCLES'].value = -1;
+assert.equal(trends(first, second).rows.length, 2);
+assert.equal(trends(a, b).rows.length, 0);
 console.log('Snapshot checks passed.');

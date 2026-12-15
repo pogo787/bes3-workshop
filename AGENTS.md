@@ -2,13 +2,14 @@
 
 ## Language policy
 - Always respond in English, even when the user writes in another language.
-- Write project documentation, comments, user-facing messages, test
+- Write project documentation, comments, test
   descriptions, and commit messages in English.
 - Preserve protocol identifiers, external API names, product names,
   quoted source material, and compatibility-sensitive data.
 - Do not rename public interfaces or rewrite existing files solely to
   enforce the language policy without an approved migration plan.
-- Report existing non-English content and propose targeted changes.
+- Default to English. Maintain German translations for interface text,
+  accessibility labels and report output. Check both languages after UI changes.
 
 ## Repository orientation
 - Read README.md and WORKSHOP.md before proposing architectural changes.

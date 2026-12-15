@@ -138,10 +138,6 @@ function runCheck(scriptRel) {
   }
 }
 
-runCheck('tools/check-all.mjs');
-console.log('');
-runCheck('tools/check-workshop-light.mjs');
-console.log('');
 
 // Privacy scan over all files in outDir.
 function walkFiles(dir, list) {
@@ -154,7 +150,16 @@ function walkFiles(dir, list) {
 
 const PRIVATE_IPV4_RE = /\b(?:10\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)|172\.(?:1[6-9]|2\d|3[01])\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)|192\.168\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d))\b/;
 const MNT_TOKEN = '/' + 'mnt/';
-const WORKSPACE_TOKEN = '/' + 'workspace';
+// Match the private directory, including Windows paths. Relative web
+// assets named workspace.css or workspace.js are ordinary filenames.
+const workspacePath = new RegExp('[/\\\\]' + 'workspace', 'i');
+const publicAssets = new RegExp('\\bweb/workshop/' + 'workspace\\.(css|js)(?=["\'?#\\s]|$)', 'g');
+function hasWorkspacePath(line) {
+  return workspacePath.test(line.replace(publicAssets, ''));
+}
+if (!hasWorkspacePath('/' + 'workspace/private') ||
+    !hasWorkspacePath('C:' + '\\' + 'workspace\\private') ||
+    hasWorkspacePath('web/workshop/' + 'workspace.css')) throw Error('Workspace privacy rule failed');
 const UNRAID_RE = new RegExp('\\b' + 'un' + 'raid' + '\\b', 'i');
 const PM_ME_RE = new RegExp('\\b' + 'pm' + '\\.me\\b', 'i');
 const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
@@ -180,7 +185,7 @@ for (const abs of outFiles) {
     if (line.includes(MNT_TOKEN)) {
       privacyFindings.push({ file: relPath, line: i + 1, kind: 'mnt-path' });
     }
-    if (line.includes(WORKSPACE_TOKEN)) {
+    if (hasWorkspacePath(line)) {
       privacyFindings.push({ file: relPath, line: i + 1, kind: 'workspace-path' });
     }
     if (UNRAID_RE.test(line)) {
@@ -190,7 +195,7 @@ for (const abs of outFiles) {
       privacyFindings.push({ file: relPath, line: i + 1, kind: 'pm-me-domain' });
     }
     if (!relPath.startsWith('web/vendor/')) {
-      const emails = (line.match(EMAIL_RE) || []).filter((e) => !/noreply/i.test(e));
+      const emails = (line.match(EMAIL_RE) || []).filter((e) => !/^[a-z0-9+._-]+@users\.noreply\.github\.com$/i.test(e));
       if (emails.length) {
         privacyFindings.push({ file: relPath, line: i + 1, kind: 'non-noreply-email' });
       }
@@ -205,4 +210,6 @@ if (privacyFindings.length) {
   }
   process.exit(1);
 }
+runCheck('tools/check-all.mjs');
+runCheck('tools/check-workshop-light.mjs');
 console.log('OK — public tree verified.');

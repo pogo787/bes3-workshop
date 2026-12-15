@@ -7,6 +7,11 @@ Robert Bosch GmbH.
 
 **Project repository:** <https://github.com/pogo787/bes3-workshop>
 
+Open `index.html` and choose the simulated demo to explore without hardware.
+Use the globe to switch between English (default) and German. The report
+language can be selected independently. See the [upstream review](docs/upstream-review.md)
+for the scope of the protocol checks and remaining hardware questions.
+
 ## Facts
 
 | | |
@@ -25,31 +30,40 @@ register, have checked the connected hardware, and are permitted under local law
 
 ## Features
 
-- **Battery check.** Overview estimates assisted range from remaining energy
-  and measured consumption. Quick scan adds charging and light reserve status
+- **Battery check.** The range planner estimates distance using one ride mode or
+  the historical average. Set aside up to 50% of the energy remaining in the
+  detected batteries. The estimate never writes to the bike. Quick scan adds charging and light reserve status
   for each responding pack, deep discharges, on-bike and off-bike charge
   cycles and primary pack thermal protection time.
-- **Extended diagnostics.** In Session Log, run Quick or Full on detected
+- **Core readings.** Expand the count in Findings to see which summary readings
+  are available. This counts data coverage, not the number of faults. Battery
+  check divides lifetime delivered energy by recorded full cycles when available.
+  This historical average does not measure current capacity.
+- **Saved readout trends.** Choose the older readout first. Distance changes
+  require matching drive unit identifiers. Battery changes also require matching
+  pack identifiers in the same slot. Anonymised files still support register
+  comparison. Use the availability filter to isolate missing or changed statuses.
+- **Extended diagnostics.** In Readout → Diagnostics, run Quick or Full on detected
   components. Pause and resume as needed. Full covers eligible readable
   registry entries, including entries without decoders. After a disconnect,
   reconnect the same drive unit in the same tab to continue a matching plan.
   Counts carry over, while the new snapshot contains only fresh reads.
 - **Backups.** Save a snapshot, compare two files or stored copies, or opt in
-  to automatic full backups before a batch in Session Log. The latest 20
+  to automatic full backups before a batch in Readout → Saved readouts. The latest 20
   copies live in IndexedDB. Download a full copy for settings recovery.
-  Open any saved copy offline from the start page. Under Configuration,
+  Open any saved copy offline from the start page. Under Write,
   **Display and ride settings** can preselect supported settings from a full
   backup of the same drive unit. Review and stage the desired changes.
-- **Reporting and offline use.** Diagnostic Report offers light or dark print summaries
+- **Reporting and offline use.** Report offers light or dark print summaries
   and text downloads. Use **Save offline copy** in the footer on HTTPS or localhost.
   Close all Workshop tabs to activate an updated offline copy.
 
-- **Overview.** Reads detected components (`DriveUnit`, `Battery`, `Battery2`,
+- **Readout.** Reads detected components (`DriveUnit`, `Battery`, `Battery2`,
   `RemoteControl`, `HeadUnit`, `ConnectModule`, `AntiLockBrakeSystem`, `eShift`,
   and wireless `MiniRemote` only when the `BRC3300` marker is present), battery
   State of Health, charge cycles, lifetime energy, per-mode ride statistics,
   fault memory with 6-digit hex codes, and the system configuration.
-- **Configuration.** Staged writes to the bike light registers, the service interval,
+- **Write.** Staged writes to the bike light registers, the service interval,
   the two accessory power-port registers, the System ID, start mode, display
   language, units, clock, walk assist and a registry-bound
   Write Lab. The power-port card is experimental and untested. Actions are staged in a
@@ -59,16 +73,32 @@ register, have checked the connected hardware, and are permitted under local law
   and read-only tiers require typing the full register name once per batch. The gates
   are documented in [`docs/workshop-write-safety.md`](docs/workshop-write-safety.md)
   and [`docs/write-path-map.md`](docs/write-path-map.md).
+- **Write results.** Compare the previous, requested and read-back values
+  for each step. The total includes skipped steps. Check unverified values
+  before trying again. In Write Lab, search by multiple words or address and
+  star registers for the current session. Favourites never store payloads.
 - **Reconnect and Bluetooth Live Data.** One reconnect picker offers USB,
   Bluetooth (MCSP) and read-only Bluetooth (Live Data), preselecting the last mode
   and disabling unavailable ones with the reason. The Live Data card shows waiting,
   live, stale and per-field not-available states; zero is a valid value. MCSP is a
   snapshot read protocol; continuous telemetry is the separate Live Data mode.
-- **Diagnostic Report.** Multi-page A4 vector PDF with live preview and optional
-  identifier anonymisation. Component photos appear only when bundled locally or
-  opted in for the session.
-- **Session Log.** Chronological write log with raw hex bytes, before/after
-  values and read-back status; JSON readout export and raw protocol log download.
+- **Private reports.** Turn off anonymisation to add workshop and bicycle
+  details, technician notes, service recommendations or the latest write results.
+  Workshop logos are decoded locally and re-encoded as PNG without original
+  metadata. The short print and text summaries always omit these details.
+  Disconnecting clears the report draft.
+- **Report.** Preview and save one full A4 PDF with findings, ride statistics,
+  components, battery details, configuration and assistance settings.
+- **Log & Debug.** Inspect the write history and filter the latest 4,000 trace
+  events by operation, register or outcome. Preview and reopen a redacted issue
+  file offline. Keep full readouts and raw logs private.
+- **Offline replay.** Under Log & Debug, open a redacted issue report or try the
+  sample trace. Drag the slider or play four events per second in recorded order.
+  Replay does not communicate with a bike. Register explorer filters the event list.
+- **Timing and comparison.** Open another issue report as a reference. Both
+  columns use the active filters. Operation IDs are local, so selecting one hides
+  the reference column. Median and 95th percentile use successful and declined
+  replies only. A timeout counts as a problem, never as a slow reply.
 - **Connection doctor.** Read-only classified checklist after a failed USB or
   Bluetooth connect; sends no frames.
 - **Demo and offline viewer.** Built-in simulated bike and a `.json` readout
@@ -114,7 +144,7 @@ Over USB, a `WRITE` frame (`0x02`) is commonly answered with a `WRITE_RESPONSE`
 accepted and when firmware ignores it. An acknowledgement is therefore not
 treated as proof that a value was applied.
 
-1. Configuration actions stage changes in a visible `Pending changes` panel. Each row
+1. Write tools stage changes in a visible `Pending changes` panel. Each row
    shows the register, decoded old → new value, exact hexadecimal payload, tier
    and evidence. One `Apply N changes` action sends the batch in order.
 2. After the write frame, the engine issues an independent `READ` on the target
@@ -127,7 +157,7 @@ treated as proof that a value was applied.
 
 | Feature | Component & datapoint | Address | Payload written by the Workshop |
 | --- | --- | --- | --- |
-| Bike light installed | `DriveUnit.BIKE_LIGHT_AVAILABLE` | `0x1820` | `08 01` = enabled, empty = disabled |
+| Bike light installed | `DriveUnit.BIKE_LIGHT_AVAILABLE` | `0x1820` | `08 01` = enabled, `08 00` = disabled. An empty read also means disabled. |
 | Light startup config | `DriveUnit.BIKE_LIGHT_CONFIGURATION` | `0x1821` | `08 02` = remember last state on power-up, empty = `0` |
 | Light power register | `DriveUnit.BIKE_LIGHT_POWER` | `0x1822` | Field 1 varint = `round(input × 10)`. The Workshop bounds input to 1.0–18.0 in 0.1 steps. **The ×10 scaling and the register's electrical meaning are not independently verified.** The operation is marked `known-issue`: writes were acknowledged and read back on tested bikes without an observed change in lamp output. |
 | Light switch | `DriveUnit.BIKE_LIGHT` | `0x181c` | `08 01` = on. Turn-off uses an availability bounce (`BIKE_LIGHT_AVAILABLE` false → true) on firmware versions where a direct `08 00` write is silently ignored. |
@@ -137,7 +167,7 @@ treated as proof that a value was applied.
 | High Power Port | `DriveUnit.HIGH_POWER_PORT_ACTIVE` | `0x1832` | `08 01` = enable, `08 00` = disable (**experimental, untested**) |
 
 The power-port rows are the Workshop's own unverified payload assumption. The
-address registry lists both registers with kind `unknown` and no confirmed
+upstream address registry lists both registers with kind `unknown` and no confirmed
 encoding; a matching read-back does not establish a physical effect, correct
 wiring or persistence after a restart. No hardware validation has been
 performed. A port whose freshly read payload already matches is never written;
@@ -165,11 +195,12 @@ log can contain personal data: component serial numbers, the Bosch System ID
 (`BIKE_ID`), the battery key-lock number, raw payload bytes of read registers,
 Mini Remote probe rows, BLE peer-database records and write-log payload bytes.
 
-The PDF report and log view offer an **"Anonymise identifiers"** switch (off by
-default). In the PDF it masks identifiers. In the JSON export it masks
+Report and Log & Debug start with anonymisation enabled. The PDF masks
+identifiers and withholds the customer reference and notes. In the JSON export it masks
 identifier displays, clears raw bytes of identifier and BLE peer registers,
 reduces probe rows to `component`, `name` and `status`, and removes payload and
-read-back bytes from the write log. In the debug log it removes payload bytes.
+read-back bytes from the write log. The redacted trace retains operation
+metadata and omits messages, exceptions and payloads.
 An anonymised JSON export can still be opened, but the removed bytes cannot be
 recovered.
 
@@ -184,7 +215,7 @@ verified commit refs and license detail.
 
 - **[`rweijnen/bosch-bes3-reader`](https://github.com/rweijnen/bosch-bes3-reader)** by **Remko Weijnen** — Protocol core, WebUSB transport, address registry, fault-memory RPCs and part images.
 - **[`radiohound/bosch-smart-system-ble`](https://github.com/radiohound/bosch-smart-system-ble)** by **radiohound** — Smart System BLE/MCSP research, write-behavior and response-handling insights, and research informing verify-by-reread.
-- **[`revlat/bes3-analyzer`](https://github.com/revlat/bes3-analyzer/tree/main)** by **revlat** — CAN-bus datapoint analysis and cross-verification of light and service-interval addresses.
+- **[`revlat/bes3-analyzer`](https://github.com/revlat/bes3-analyzer/tree/main)** by **revlat** — CAN-FD telemetry and signal analysis.
 - **[`bg443/BikeBridge`](https://codeberg.org/bg443/BikeBridge)** by **bg443** — Read-only research reference for Bosch BES3 BLE/MCSP segmentation, `MobileApp` peer request handling, registration ordering and assist-mode schemas. **GPL-3.0-or-later; no code copied.**
 - **[s3lfcod3r/SelfBike](https://github.com/s3lfcod3r/SelfBike)** by **s3lfcod3r** — Feature reference for BES3 diagnostics, backups and reporting. No code or assets copied.
 

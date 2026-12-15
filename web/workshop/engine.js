@@ -102,6 +102,24 @@
   }
   // field-1 varint message, e.g. Uint8NormFactor10Message / enum / bool
   function encodeField1Varint(v) { return v === 0 ? [] : [0x08, ...varint(v)]; }
+  // Inverse of the reader's ZigZag decoding for timestamps and signed
+  // measurements. Avoid bitwise arithmetic, which truncates dates after 2038.
+  function encodeSignedArg(value) {
+    const raw = value < 0 ? -2 * value - 1 : 2 * value;
+    if (!Number.isSafeInteger(value) || !Number.isSafeInteger(raw)) {
+      throw new RangeError('Signed value outside the supported range.');
+    }
+    return [0x08, ...varint(raw)];
+  }
+  function encodeLabNumber(entry, text) {
+    if (!entry || !text.trim() || !['uint', 'normFactor'].includes(entry.kind)) return [];
+    const scaled = Number(text) * (entry.kind === 'normFactor' ? entry.factor || 1 : 1);
+    const raw = Math.round(scaled);
+    // Reject invalid input instead of leaving a previous payload ready to send.
+    if (!Number.isSafeInteger(raw) || Math.abs(scaled - raw) > Number.EPSILON * Math.abs(scaled)) return [];
+    if (entry.signed) return raw >= -0x80000000 && raw <= 0x7fffffff ? encodeSignedArg(raw) : [];
+    return raw >= 0 && raw <= 0xffffffff ? encodeEnumArg(raw) : [];
+  }
   function decodeField1Varint(payload) {
     if (!payload || payload.length === 0) return 0;
     if (payload[0] !== 0x08) return null;
@@ -266,14 +284,10 @@
       return { display: v === null ? `hex: ${hex}` : String(v), value: v, hex };
     }
     if (key === 'DriveUnit.BIKE_LIGHT_CONFIGURATION_OEM') {
-      const v1 = decodeField1Varint(raw);
-      if (v1 !== null) return { display: String(v1), value: v1, hex };
-      // The OEM variant carries its mode in protobuf field 3 (tag 0x18).
-      if (raw.length > 0 && raw[0] === 0x18) {
-        const r = readVarint(raw, 1);
-        return { display: `OEM mode ${r.value}`, value: r.value, hex };
-      }
-      return { display: `hex: ${hex}`, value: null, hex };
+      // Only field 1 describes the mode. Field 3 alone cannot establish one.
+      const mode = decodeSimpleVarintFields(raw)[1];
+      return mode === undefined ? { display: `hex: ${hex}`, value: null, hex }
+        : { display: String(mode), value: mode, hex };
     }
     if (key === 'DriveUnit.WALK_ASSIST_CONFIGURATION') {
       // Field 1 = enabled bool, field 2 = speed in 0.01 km/h (400 = 4.0 km/h).
@@ -311,7 +325,9 @@
       return { display: `${v / 2} rpm`, value: v / 2, hex, rawCount: v };
     }
     if (BOOL_KEYS.has(key)) {
-      const v = decodeField1Varint(raw);
+      // Only a complete field-1 varint can establish a non-empty flag.
+      const complete = !raw.length || (raw[0] === 8 && raw.slice(1, 11).some((b, i) => b < 128 && (i < 9 || b <= 1)));
+      const v = complete ? decodeField1Varint(raw) : null;
       // An empty payload is the proto3 false default; a non-empty payload that
       // does not start with the field-1 varint tag is an unknown encoding, not
       // a confident "false".
@@ -522,14 +538,21 @@
   }
 
   async function rawReadWithAttempts(addr, ctx, attempts, timeoutFirst = 450, timeoutRetry = 700) {
+    const trace = window.Bes3DebugLog?.begin?.(ctx?.writeTrace ? 'verify' : 'read', addr, ctx?.writeTrace);
     for (let attempt = 0; attempt < attempts; attempt++) {
       if (ctx && !ctxCurrent(ctx)) return null;
       const s = nextSeq();
       await drain(10);
       if (ctx && !ctxCurrent(ctx)) return null;
-      if (!(await send(buildReadRequestFrame(addr, s), ctx ? ctx.transport : undefined)).ok) continue;
+      const frame = buildReadRequestFrame(addr, s);
+      if (!(await send(frame, ctx ? ctx.transport : undefined)).ok) {
+        trace?.record('failed', undefined, s);
+        continue;
+      }
+      trace?.record('sent', frame, s);
       const r = await awaitResponse(addr, MessageType.READ_RESPONSE, s, attempt === 0 ? timeoutFirst : timeoutRetry, ctx);
       if (ctx && !ctxCurrent(ctx)) return null;
+      trace?.record(r ? (r.ok ? 'ok' : 'declined') : 'timeout', r?.payload, s);
       if (r) {
         if (!r.ok) return { status: 'declined', statusName: r.statusName, payload: null };
         return { status: 'ok', payload: Array.from(r.payload) };
@@ -551,6 +574,7 @@
       return { acked: false, sent: false, blocked: true, interrupted: true, statusName: 'interrupted' };
     }
     const sent = await send(frame, ctx ? ctx.transport : undefined);
+    ctx?.writeTrace?.record(sent.ok ? 'sent' : 'failed', frame, s);
     if (!sent.ok) {
       // The frame may already have reached the bike: the step says whether it
       // was transferred, and the read-back still decides the verdict.
@@ -560,6 +584,7 @@
     if (ctx && !ctxCurrent(ctx)) {
       return { acked: false, sent: true, interrupted: true, statusName: 'interrupted' };
     }
+    ctx?.writeTrace?.record(r ? (r.ok ? 'ok' : 'declined') : 'timeout', r?.payload, s);
     if (r) {
       dlog(tag, `<- WRITE_RESPONSE ok=${r.ok} status=${r.statusName}`, r.payload);
       return { acked: r.ok, sent: true, statusName: r.statusName };
@@ -571,6 +596,7 @@
   // A mutating RPC is sent at most once and is bound to the session context,
   // exactly like a write frame. Read RPCs may keep their retries.
   async function rawRpcOnce(addr, argPayload, tag, ctx) {
+    const trace = window.Bes3DebugLog?.begin?.('rpc', addr);
     if (ctx && !ctxCurrent(ctx)) return { status: 'interrupted', statusName: 'interrupted', payload: null };
     const s = nextSeq();
     const frame = argPayload ? buildRpcCallFrameWithArg(addr, s, argPayload) : buildRpcCallFrame(addr, s);
@@ -578,9 +604,11 @@
     await drain(10);
     if (ctx && !ctxCurrent(ctx)) return { status: 'interrupted', statusName: 'interrupted', payload: null };
     const sent = await send(frame, ctx ? ctx.transport : undefined);
+    trace?.record(sent.ok ? 'sent' : 'failed', frame, s);
     if (!sent.ok) return { status: sent.transferred ? 'sent' : 'failed', statusName: sent.transferred ? 'transferred, not acknowledged' : 'transfer failed', payload: null };
     const r = await awaitResponse(addr, MessageType.RPC_RESPONSE, s, 900, ctx);
     if (ctx && !ctxCurrent(ctx)) return { status: 'interrupted', statusName: 'interrupted', payload: null };
+    trace?.record(r ? (r.ok ? 'ok' : 'declined') : 'timeout', r?.payload, s);
     if (r) {
       if (tag) dlog(tag, `<- RPC_RESPONSE ok=${r.ok} status=${r.statusName}`, r.payload);
       if (!r.ok) return { status: 'declined', statusName: r.statusName, payload: null };
@@ -590,6 +618,7 @@
   }
 
   async function rawRpc(addr, argPayload, tag, ctx) {
+    const trace = window.Bes3DebugLog?.begin?.('rpc', addr);
     for (let attempt = 0; attempt < 3; attempt++) {
       if (ctx && !ctxCurrent(ctx)) return { status: 'interrupted', payload: null };
       const s = nextSeq();
@@ -598,9 +627,11 @@
       await drain(10);
       if (ctx && !ctxCurrent(ctx)) return { status: 'interrupted', payload: null };
       const sent = await send(frame, ctx ? ctx.transport : undefined);
+      trace?.record(sent.ok ? 'sent' : 'failed', frame, s);
       if (!sent.ok) { await drain(60); continue; }
       const r = await awaitResponse(addr, MessageType.RPC_RESPONSE, s, attempt === 0 ? 600 : 900, ctx);
       if (ctx && !ctxCurrent(ctx)) return { status: 'interrupted', payload: null };
+      trace?.record(r ? (r.ok ? 'ok' : 'declined') : 'timeout', r?.payload, s);
       if (r) {
         if (tag) dlog(tag, `<- RPC_RESPONSE ok=${r.ok} status=${r.statusName}`, r.payload);
         if (!r.ok) return { status: 'declined', statusName: r.statusName, payload: null };
@@ -1127,7 +1158,9 @@
       const addr = addrOf(component, name);
       const before = state.values[`${component}.${name}`] ? { ...state.values[`${component}.${name}`] } : null;
       const tag = `write-${name}`;
+      ctx.writeTrace = window.Bes3DebugLog?.begin?.('write', addr);
       const interrupted = (sent, acked) => {
+        ctx.writeTrace?.record('interrupted');
         const step = {
           at: new Date(), label, component, name, sent: toHex(payload) || '(empty)',
           transmitted: !!sent, acked: !!acked, applied: false, blocked: !sent, interrupted: true,
@@ -1157,6 +1190,7 @@
       // transmitted write is therefore never called applied. No retry is made.
       const targetEntry = entryOf(component, name);
       if (targetEntry && targetEntry.readable === false) {
+        ctx.writeTrace?.record('unverified');
         const judged = POLICY.judgeWrite(write.acked, null, false, { readable: false });
         const step = {
           at: new Date(), label, component, name, sent: toHex(payload) || '(empty)',
@@ -1211,6 +1245,8 @@
         ? (after.value !== null && after.value !== undefined ? after.value : (after.hex || ''))
         : null;
       const judged = POLICY.judgeWrite(write.acked, readBack, applied);
+      ctx.writeTrace?.record(judged.applied ? 'verified' : readBack === null ? 'unverified' :
+        before?.hex === after.hex ? 'unchanged' : 'failed');
       const step = {
         at: new Date(), label, component, name, sent: toHex(payload) || '(empty)',
         mode, acked: write.acked, statusName: judged.statusName, ackStatus: write.statusName, applied: judged.applied,
@@ -2150,7 +2186,7 @@
     state, on, off, connect, connectBleMcsp, connectLiveDataBle, disconnect, closeReadout, startDemo, readAll, readKey, Writers, runPlan, clearFaultMemory,
     probeRemoteRegisters, remoteProbeCandidates,
     importReaderReport, importWorkshop, exportState, setExperimental,
-    util: { varint, encodeServiceDue, decodeServiceDue, encodeField1Varint, decodeField1Varint, encodeEnumArg, encodeStringArg, encodeUuidPayload, decodeUuidBytes, addrOf, entryOf, registryWritable, toHex, interpret, previewWriteFrame },
+    util: { varint, encodeServiceDue, decodeServiceDue, encodeField1Varint, decodeField1Varint, encodeSignedArg, encodeLabNumber, encodeEnumArg, encodeStringArg, encodeUuidPayload, decodeUuidBytes, addrOf, entryOf, registryWritable, toHex, interpret, previewWriteFrame },
     simulateConnectionLoss: () => handleTransportLoss('Simulated connection drop'),
     simulateSetExperimental: (on) => {
       if (!state.demo) throw new Error('simulateSetExperimental is only available in demo mode');

@@ -12,22 +12,33 @@
   // Change only the enable flag. Preserve the bike's speed bytes verbatim.
   function walkPayload(hex, enabled) {
     const raw = hex.trim().replace(/\s+/g, ' ');
-    const match = /^(?:08 (00|01) )?(10 (?:[89a-f][0-9a-f] ){0,4}[0-7][0-9a-f])$/i.exec(raw);
-    if (!match) throw new Error('Walk assist needs a recognised speed setting from the bike.');
-    return '08 ' + (enabled ? '01 ' : '00 ') + match[2];
+    const match = /^(?:08 (?:00|01) )?(10 (?:[89a-f][0-9a-f] )?[0-7][0-9a-f])$/i.exec(raw);
+    const bytes = match?.[1].slice(3).split(' ').map(b => parseInt(b, 16)) || [];
+    const speed = (bytes[0] & 127) + (bytes[1] || 0) * 128;
+    if (!match || speed < 1 || speed > 600 || bytes[1] === 0) throw new Error('Walk assist needs a recognised speed setting from the bike.');
+    return '08 ' + (enabled ? '01 ' : '00 ') + match[1];
   }
 
-  function choices(entry, languages) {
-    if (entry.name === 'LANGUAGE') return Object.entries(languages);
+  function choices(entry, languages, current, values) {
+    if (entry.name === 'LANGUAGE') {
+      // Preserve the wire format reported by this controller.
+      const code = current?.value;
+      if (typeof code !== 'string' || !Object.hasOwn(languages, code)) return [];
+      return Object.entries(languages).filter(([id]) => id.length === code.length);
+    }
     if (entry.name === 'WALK_ASSIST_CONFIGURATION') return [['0', 'Off'], ['1', 'On']];
     if (entry.name === 'TIME') return [['now', 'Use computer time']];
-    return Object.entries(entry.enumTable || {}).filter(([id]) => Number(id) >= 0)
+    const modes = values?.['DriveUnit.ACTIVE_ASSIST_MODES'];
+    const count = modes?.status === 'ok' && Array.isArray(modes.value) ? modes.value.length : 0;
+    return Object.entries(entry.enumTable || {}).filter(([id]) => entry.name === 'START_ASSIST_MODE_CONFIGURATION'
+      ? Number(id) >= 1 && Number(id) <= 2 + count
+      : Number(id) >= 0)
       .map(([id, option]) => [id, option.label]);
   }
 
-  function prepare(entry, current, choice, languages, util) {
+  function prepare(entry, current, choice, languages, util, values) {
     const key = entry.component + '.' + entry.name;
-    const selected = choices(entry, languages).find(([id]) => id === choice);
+    const selected = choices(entry, languages, current, values).find(([id]) => id === choice);
     if (!labels.has(key) || !entry.writable || !entry.readable || current?.status !== 'ok' || !selected) {
       throw new Error('Read this setting and select a supported value first.');
     }
@@ -39,7 +50,7 @@
     } else if (entry.name === 'TIME') {
       const seconds = Math.floor(Date.now() / 1000);
       intended = new Date(seconds * 1000).toLocaleString();
-      hex = util.toHex(util.encodeField1Varint(seconds));
+      hex = util.toHex(util.encodeSignedArg(seconds));
     } else if (entry.name === 'LANGUAGE') {
       hex = util.toHex(util.encodeStringArg(choice));
     } else {
@@ -69,9 +80,9 @@
       if (!labels.has(key) || entry.name === 'TIME' || previous?.status !== 'ok' ||
           typeof previous.hex !== 'string' || current?.status !== 'ok') continue;
       const hex = previous.hex.toLowerCase();
-      for (const [id] of choices(entry, languages)) {
+      for (const [id] of choices(entry, languages, current, values)) {
         try {
-          const target = prepare(entry, current, id, languages, util).hex.toLowerCase();
+          const target = prepare(entry, current, id, languages, util, values).hex.toLowerCase();
           if (hex === target || (entry.kind === 'enum' && hex === '' && id === '0') ||
               (entry.name === 'WALK_ASSIST_CONFIGURATION' && id === '0' && target === '08 00 ' + hex)) {
             result.set(key, id);
@@ -150,7 +161,11 @@
       select.className = 'select';
       select.setAttribute('aria-label', label);
       select.add(new Option('Choose a setting', ''));
-      for (const [id, name] of choices(entry, languages)) select.add(new Option(name, id));
+      for (const [id, name] of choices(entry, languages, current, values)) select.add(new Option(name, id));
+      if (select.options.length === 1) {
+        status.textContent = 'Unavailable on this readout';
+        continue;
+      }
       select.disabled = !canEdit;
       const action = document.createElement('button');
       action.className = 'btn btn--ghost btn--sm';
@@ -160,7 +175,7 @@
       action.onclick = () => {
         try {
           if (values[key] !== current) throw new Error('Value refreshed. Reopen Configuration.');
-          stage([{ entry, prepared: prepare(entry, current, select.value, languages, util), label }]);
+          stage([{ entry, prepared: prepare(entry, current, select.value, languages, util, values), label }]);
         } catch (error) { status.textContent = error.message; }
       };
       row.append(select, action);
@@ -194,7 +209,7 @@
         for (const [key, { entry, select, current }] of editors) {
           if (!select.value) continue;
           if (values[key] !== current) throw new Error('Value refreshed. Reopen Configuration.');
-          selected.push({ entry, prepared: prepare(entry, current, select.value, languages, util), label: labels.get(key) });
+          selected.push({ entry, prepared: prepare(entry, current, select.value, languages, util, values), label: labels.get(key) });
         }
         if (selected.length) stage(selected);
       } catch (error) { status.textContent = error.message; }
@@ -215,7 +230,8 @@
         fill.hidden = !names.length;
         fill.textContent = 'Fill forms for ' + names.join(', ');
         fill.onclick = () => {
-          if (panel.isConnected && root.confirm('Replace draft values in the listed forms for review?')) {
+          const prompt = 'Replace draft values in the listed forms for review?';
+          if (panel.isConnected && root.confirm(root.Bes3Locale?.t(prompt) ?? prompt)) {
             fillCards(cards);
           }
         };

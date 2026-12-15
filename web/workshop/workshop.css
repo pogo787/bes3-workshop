@@ -92,18 +92,7 @@ a { color: var(--primary); }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
 [hidden] { display: none !important; }
 
-/* ---------- topbar ---------- */
-.topbar { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: saturate(1.4) blur(12px); border-bottom: 1px solid var(--line); }
-.topbar__inner { max-width: var(--maxw); margin: 0 auto; padding: var(--s3) var(--s6); display: flex; align-items: center; gap: var(--s6); }
-.wordmark { display: inline-flex; align-items: baseline; gap: 6px; text-decoration: none; color: var(--ink); }
-.wordmark__name { font-weight: 700; font-size: 1.15rem; letter-spacing: -0.02em; }
-.wordmark__sub { font-weight: 500; font-size: 1.15rem; color: var(--ink-3); letter-spacing: -0.01em; }
-.tabs { display: flex; gap: 2px; background: var(--surface-3); padding: 3px; border-radius: 999px; }
-.tab { border: 0; background: transparent; padding: 7px 14px; border-radius: 999px; font-weight: 500; font-size: var(--text-sm); color: var(--ink-2); cursor: pointer; transition: background .15s var(--ease), color .15s var(--ease); white-space: nowrap; }
-.tab:hover { color: var(--ink); }
-.tab[aria-current='page'] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
-.tab[disabled] { opacity: .45; cursor: not-allowed; pointer-events: none; }
-.topbar__actions { margin-left: auto; display: flex; align-items: center; gap: var(--s2); }
+/* ---------- connection status ---------- */
 .conn { display: inline-flex; align-items: center; gap: 8px; font-size: var(--text-xs); font-weight: 500; color: var(--ink-2); padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); white-space: nowrap; }
 .conn__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
 .conn[data-state='live'] .conn__dot { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
@@ -350,19 +339,22 @@ input.input[type=date], input.input[type=number] { font-family: var(--font-mono)
 /* option cards (service) */
 .options { display: grid; gap: var(--s2); }
 .opt { display: grid; grid-template-columns: 20px 1fr; gap: var(--s3); align-items: start; padding: var(--s4); border: 1px solid var(--line); border-radius: var(--r); cursor: pointer; background: var(--surface); transition: border-color .15s, background .15s; }
+.opt > label { cursor: pointer; }
+.opt > label span { display: block; }
 .opt:hover { border-color: var(--line-strong); }
-.opt input { margin: 3px 0 0; accent-color: var(--primary); width: 16px; height: 16px; }
+.opt > input[type=radio] { margin: 3px 0 0; accent-color: var(--primary); width: 16px; height: 16px; }
 .opt__t { font-weight: 600; font-size: var(--text-sm); }
 .opt__d { font-size: var(--text-xs); color: var(--ink-3); margin-top: 2px; }
 .opt:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
 .opt--danger:has(input:checked) { border-color: var(--bad); background: var(--bad-soft); }
-.opt__extra { grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); margin-top: var(--s3); }
+.opt__extra { grid-column: 2; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--s3); align-items: end; }
 .opt__extra label { font-size: var(--text-xs); color: var(--ink-3); display: grid; gap: 4px; min-width: 0; }
 /* The custom date/distance inputs carry the value the user must read before a
    write, so they use the base size and a sensible minimum width in both
    themes. Narrow screens give them the full column instead of clipping. */
-.opt__extra .input { min-width: 11rem; font-size: var(--text-base); line-height: 1.4; color: var(--ink); background: var(--surface); }
+.opt__extra .input { width: 100%; min-height: 46px; min-width: 11rem; font-size: var(--text-base); line-height: 1.4; color: var(--ink); background: var(--surface); }
 .opt__extra input[type=date] { min-width: 12.5rem; }
+.opt__extra input[type=date]::-webkit-datetime-edit { padding: 0; }
 
 /* diff */
 .diff { border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
@@ -455,16 +447,13 @@ input.input[type=date], input.input[type=number] { font-family: var(--font-mono)
   .bike { grid-template-columns: 1fr; }
   .grid--2 { grid-template-columns: 1fr; }
   .opt__extra .input { min-width: 0; width: 100%; }
-  .topbar__inner { flex-wrap: wrap; gap: var(--s3); }
-  .tabs { order: 3; width: 100%; overflow-x: auto; justify-content: flex-start; }
+  .opt__extra input[type=date] { min-width: 0; }
   #connText { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
 }
 @media (max-width: 520px) {
   .toasts { left: var(--s4); right: var(--s4); bottom: var(--s4); }
   .toast { max-width: none; }
   main { padding: var(--s5) var(--s4) var(--s12); }
-  .topbar__inner { padding: var(--s3) var(--s4); }
-  .tab { padding: 7px 11px; }
   .diff__row { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 14px minmax(0,1fr); font-size: var(--text-xs); padding: 8px var(--s3); }
   .opt__extra { grid-template-columns: 1fr; }
   .wcard__head, .wcard__body { padding: var(--s5); }

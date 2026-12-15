@@ -478,6 +478,15 @@ check('source: index.html references no file excluded from the public tree', () 
   }
   assert(!html.includes('web/workshop/part-images-pdf.js'), 'the excluded PDF image map is not named in index.html');
   const partImages = readFileSync(path.join(repo, 'web', 'workshop', 'part-images.js'), 'utf8');
+  if (PRIVATE_TREE) {
+    const photos = readdirSync(path.join(repo, 'web/parts')).filter(f => f.endsWith('.webp')).sort();
+    const mapped = [...new Set(partImages.match(/ic_\w+\.webp/g))].sort();
+    eq(photos.join(), mapped.join(), 'private photos and the component lookup match');
+    const bundle = readFileSync(path.join(repo, 'web/workshop/part-images-pdf.js'), 'utf8');
+    const thumbnails = JSON.parse(bundle.slice(bundle.indexOf('{'), bundle.lastIndexOf('}') + 1));
+    eq(Object.keys(thumbnails).sort().join(), mapped.flatMap(f => [f, f + '#size']).sort().join(),
+      'each mapped component has exactly one PDF thumbnail and its dimensions');
+  }
   assert(/loadEmbeddedPdfImages\s*\(/.test(partImages), 'the embedded PDF map is loaded lazily instead');
   const all = readFileSync(path.join(repo, 'tools', 'check-all.mjs'), 'utf8');
   assert(/public-exclude-reference/.test(all), 'check-all blocks references to public-exclude paths');
@@ -513,6 +522,8 @@ check('source: service interval inputs are readable in both themes and at narrow
   const css = readFileSync(path.join(repo, 'web', 'workshop', 'workshop.css'), 'utf8');
   const rule = /\.opt__extra\s+\.input\s*\{([^}]*)\}/.exec(css);
   assert(rule, 'the custom service input rule exists');
+  assert(!/\.opt\s+input\s*\{/.test(css), 'radio sizing cannot affect date and distance fields');
+  assert(/min-height:\s*46px/.test(rule[1]), 'date and distance have equal touch targets');
   assert(/min-width:\s*11rem/.test(rule[1]), 'the input has a sensible minimum width');
   assert(/font-size:\s*var\(--text-base\)/.test(rule[1]), 'the input uses the base font size');
   assert(/color:\s*var\(--ink\)/.test(rule[1]), 'the input text uses the theme ink token');
@@ -712,14 +723,14 @@ check('result wording -> no unqualified hardware-verified claim', () => {
 
 // 24. Source-level labeling check for the System ID sync card. This inspects
 // the rendered source text only; it is NOT DOM/browser testing.
-check('source: System ID sync is labeled experimental/untested (source check)', () => {
+check('source: System ID sync identifies the compared registers (source check)', () => {
   const ui = readFileSync(path.join(repo, 'web', 'workshop', 'ui.js'), 'utf8');
   const heading = ui.split('\n').find((line) => line.includes('id="idTitle"'));
   assert(heading, 'System ID card heading present');
   assert(heading.includes('ID conflict &amp; System ID sync'), 'card heading text kept');
-  assert(heading.includes("cardChip('id')"), 'one individual evidence chip beside heading');
+  assert(heading.includes('ID conflict &amp; System ID sync</h2>'), 'plain ID sync heading');
   assert(ui.includes('Compares BIKE_ID in drive unit (0x182c) and control unit (0x2184).'), 'the subtitle states the compared registers');
-  assert(!/ID comparison is read-only\. Writing the control unit's System ID is experimental/.test(ui), 'the subtitle no longer repeats the header badge');
+  assert(!/ID comparison is read-only\. Writing the control unit's System ID is experimental/.test(ui), 'the subtitle does not repeat the write notice');
   assert(ui.includes('>Experimental: write drive-unit ID to control unit</button>'), 'action button labels the write as experimental in all states');
   assert(!ui.includes('Resolve ID conflict'), 'no wording that promises to resolve a conflict');
   assert(!ui.includes('Rewrite System ID to control unit'), 'old action wording removed');
@@ -775,20 +786,14 @@ check('all OP entries have complete experimental and evidence metadata', () => {
   eq(POLICY.describeOp('NOPE'), null, 'unknown op returns null');
 });
 
-// 26. Source-level labeling check: exactly one distinct warning chip per
-// Configuration card, derived from that card's evidence level. Control rows no
-// longer carry their own chips. Source text only; NOT DOM/browser testing.
-check('source: one distinct evidence chip per Configuration card (source check)', () => {
+// 26. The shared write header remains visible when switching tools.
+check('source: one experimental notice covers all write tools', () => {
   const ui = readFileSync(path.join(repo, 'web', 'workshop', 'ui.js'), 'utf8');
-  assert(/function cardChip\s*\(/.test(ui), 'cardChip helper present');
-  assert(ui.includes('CARD_EVIDENCE_OP'), 'the per-card evidence map is defined');
-  assert(/POLICY\.describeOp\(/.test(ui), 'the chip reads describeOp');
-  for (const key of ['light', 'service', 'ports', 'id', 'preferences', 'lab']) {
-    assert(ui.includes("cardChip('" + key + "')"), 'one chip for the ' + key + ' card');
-  }
-  eq((ui.match(/cardChip\('/g) || []).length, 6, 'exactly six card chips');
-  assert(ui.includes('Mixed evidence') && ui.includes('Observed working') && ui.includes('Untested'), 'labels reflect different evidence levels');
-  eq((ui.match(/chipsRow\(opChip\('/g) || []).length, 1, 'only the Session Log keeps a control-level chip');
+  eq(ui.split('All writes are experimental.').length - 1, 1, 'one shared notice');
+  assert(/<header class="write-context">[\s\S]*?All writes are experimental\.<\/span><\/p>\s*<\/header>/.test(ui), 'notice belongs to the shared header');
+  const headings = [...ui.matchAll(/<h2 class="wcard__title" id="(?!pendingTitle)[^"]+">(.*?)<\/h2>/g)];
+  assert(headings.length === 6 && headings.every(m => !/Experimental|chip|\$\{/i.test(m[1])), 'plain tool headings');
+  eq((ui.match(/chipsRow\(opChip\('/g) || []).length, 1, 'only fault clearing keeps a control-level chip');
 });
 
 // 27. Source-level layout check: evidence chips sit in a wrapping flex
@@ -829,16 +834,12 @@ check('source: visible chip text never contains the evidence note (source check)
   }
 });
 
-// 29b. Source-level chip layout: each Configuration card carries exactly one
-// individual warning chip in its header, derived from its own evidence level.
-// Source text only; this is NOT DOM/browser testing.
-check('source: one distinct warning chip per card, no per-option chips (source check)', () => {
+// 29b. Tool headings stay concise while action warnings remain visible.
+check('source: Write Lab and fault clearing retain action warnings', () => {
   const ui = readFileSync(path.join(repo, 'web', 'workshop', 'ui.js'), 'utf8');
-  assert(ui.includes("const experimentalChip = () => chip('Experimental', 'chip--warn')"), 'the generic helper remains for the Session Log');
-  eq((ui.match(/experimentalChip\(\)/g) || []).length, 1, 'the generic Experimental chip is used only outside Configuration');
-  eq((ui.match(/cardChip\('/g) || []).length, 6, 'one distinct chip on each of the six cards');
+  assert(ui.includes("chipsRow(opChip('CLEAR_ISSUES'))"), 'fault clearing retains its own evidence');
   assert(!ui.includes('<span class="chip chip--warn">Experimental</span>'), 'no inline Experimental chips remain');
-  assert(ui.includes("id=\"advTitle\">Write Lab ${cardChip('lab')}"), 'the Write Lab header carries its card chip');
+  assert(ui.includes('id="advTitle">Write Lab</h2>'), 'plain Write Lab heading');
   assert(!ui.includes('Write Lab (experimental)'), 'Write Lab title is plain');
   assert(!ui.includes('<strong>Experimental.</strong> The Write Lab sends a raw payload'), 'standalone Write Lab banner removed');
   assert(ui.includes('The target always comes from the address registry, never from a typed address.'), 'combined warning paragraph present');
@@ -1038,7 +1039,7 @@ check('source: Write Lab is registry-bound and shows the unverified notice (sour
   assert(ui.includes('Read-only in registry.'), 'read-only-in-registry notice present');
   assert(ui.includes('Write-only register.'), 'write-only notice present');
   assert(ui.includes('data-act="advWrite"'), 'write button present');
-  assert(ui.includes("cardChip('lab')"), 'one individual evidence chip sits in the Write Lab header');
+  assert(ui.includes('aria-labelledby="advTitle"'), 'Write Lab has a labelled tool header');
   assert(ui.includes('Unverified register.'), 'unverified-register notice present');
   assert(ui.includes('High-impact register.'), 'high-impact banner present');
   assert(ui.includes("op: 'GENERIC_WRITE'"), 'the step declares the generic operation');
@@ -1445,7 +1446,7 @@ check('source: power ports reuse the generic writer and are marked untested (sou
     'each port uses the decoded-boolean port writer');
   assert(ui.includes('data-port-set="enable"') && ui.includes('data-port-set="disable"'),
     'Active / Off pills drive the port choice');
-  assert(ui.includes("cardChip('ports')"), 'the power-ports card carries one evidence chip');
+  assert(ui.includes('aria-labelledby="portTitle"'), 'power ports has a labelled tool header');
   assert(ui.includes('if (source === \'light\' || source === \'ports\')'), 'card sources replace their own staged rows');
   assert(ui.includes('pending[i].source === source'), 'restaging removes only rows from the same card');
   assert(ui.includes('function portChanges()'), 'an unchanged payload is not staged');
@@ -1474,13 +1475,13 @@ check('source: power ports reuse the generic writer and are marked untested (sou
   assert(demo.includes('"6193": "08 01"') && demo.includes('"6194": "08 00"'), 'demo seeds both port registers');
 });
 
-// 45c. The tab is named Configuration and every card icon shares one neutral
+// 45c. The tab is named Write and every card icon shares one neutral
 // line colour while keeping its own glyph, like the PDF report's vector icons.
-check('source: Configuration tab name and homogeneous individual card icons (source check)', () => {
+check('source: Write tab name and homogeneous individual card icons (source check)', () => {
   const ui = readFileSync(path.join(repo, 'web', 'workshop', 'ui.js'), 'utf8');
   const css = readFileSync(path.join(repo, 'web', 'workshop', 'workshop.css'), 'utf8');
   const html = readFileSync(path.join(repo, 'index.html'), 'utf8');
-  assert(/data-tab="write">Configuration</.test(html), 'the tab is labelled Configuration');
+  assert(/data-tab="write"><svg.*?<\/svg>Write<\/button>/.test(html), 'the Write tab has an icon and label');
   assert(!/data-tab="write">Configure</.test(html), 'the old tab name is gone');
   assert(ui.includes('ICON.card = {'), 'one card-icon set is defined');
   for (const key of ['light', 'service', 'ports', 'id', 'preferences', 'lab', 'pending']) {
@@ -1496,15 +1497,15 @@ check('source: Configuration tab name and homogeneous individual card icons (sou
   eq((ui.match(/wcard__icon--card/g) || []).length, 7, 'all seven card icons use the homogeneous colour class');
   assert(!/wcard__icon--(beam|primary)/.test(ui), 'the mixed card icon colours are gone');
   assert(css.includes('.wcard__icon--card { background: var(--surface-2); color: var(--ink-2);'), 'one neutral tile/line colour is defined');
-  // Exactly one evidence chip per card, in the header; no per-option chips.
+  // Tool headings have no per-option badges.
   const summaries = [...ui.matchAll(/<summary\b[^>]*>([\s\S]*?)<\/summary>/g)].map((m) => m[1]);
   assert(summaries.length >= 6, 'the card summaries are present');
   for (const body of summaries) {
     assert(!/chipsRow\(opChip\(/.test(body), 'no per-option evidence chip inside a card header');
   }
-  assert(ui.includes("id=\"portTitle\">Power ports ${cardChip('ports')}"), 'the Power ports title carries its own chip');
-  assert(!/Experimental · untested\.<\/p>/.test(ui), 'the Power ports subtitle does not repeat the chip');
-  eq((ui.match(/cardChip\('/g) || []).length, 6, 'one distinct chip per Configuration card');
+  assert(ui.includes('id="portTitle">Power ports</h2>'), 'plain power ports heading');
+  assert(!/Experimental · untested\.<\/p>/.test(ui), 'the Power ports subtitle does not repeat the write notice');
+  assert(!ui.includes('cardChip('), 'no per-card evidence badges');
   const subs = [...ui.matchAll(/class="wcard__sub">([^<]*)</g)].map((m) => m[1]);
   for (const s of subs) {
     assert(!/experimental|untested/i.test(s), 'subtitle carries facts only: ' + s);
@@ -1797,7 +1798,7 @@ function createUiHarness(engineWindow) {
         setProperties() {}, setFont() {}, setFontSize() {}, setTextColor() {}, setFillColor() {},
         setDrawColor() {}, setLineWidth() {}, setLineCap() {}, setLineJoin() {},
         rect() {}, roundedRect() {}, line() {}, lines() {}, circle() {}, ellipse() {}, triangle() {},
-        text() {}, textWithLink() {}, addImage() {}, addPage() {},
+        text() {}, textWithLink() {}, addImage() {}, addPage() {}, putTotalPages(token) { eq(token, '{bes3pages}', 'PDF page count token'); },
         splitTextToSize(s) { return [String(s || '')]; },
         getTextWidth(s) { return String(s || '').length * 1.8; },
         output() { return new Blob([], { type: 'application/pdf' }); }, save() {},
@@ -1805,7 +1806,7 @@ function createUiHarness(engineWindow) {
     },
   };
   const useFakeTimer = (fn) => { try { fn(); } catch (_) { /* ignore */ } return 0; };
-  for (const rel of ['web/workshop/part-images.js', 'web/workshop/issues.js', 'web/workshop/report-pdf.js', 'web/workshop/connection-doctor.js']) {
+  for (const rel of ['web/workshop/part-images.js', 'web/workshop/issues.js', 'web/workshop/report-pdf.js', 'web/workshop/report-view.js', 'web/workshop/write-review.js', 'web/workshop/connection-doctor.js']) {
     const src = readFileSync(path.join(repo, rel), 'utf8');
     new Function('window', 'localStorage', src)(engineWindow, engineWindow.localStorage);
   }
@@ -1886,7 +1887,8 @@ try {
     __bes3Now: () => Date.now() + virtualClockOffset,
     __bes3Sleep: (ms) => {
       virtualClockOffset += Math.max(0, Number(ms) || 0);
-      return new Promise((r) => setTimeout(r, 0));
+      // Only yield the event loop here. The virtual clock already advanced.
+      return new Promise((resolve) => setImmediate(resolve));
     },
   };
   sandbox.window = sandbox;
@@ -1905,7 +1907,23 @@ try {
   ];
   for (const rel of scripts) {
     const src = readFileSync(path.join(repo, rel), 'utf8');
-    new Function('window', 'navigator', src)(sandbox, sandbox.navigator);
+    if (rel === 'web/workshop/demo.js') {
+      // A zero-latency response and its polling turn must still be asynchronous
+      // and cancellable. Avoid a system timer tick per frame on Windows.
+      const schedule = (fn, ms) => {
+        if (sandbox.Bes3WorkshopDemo.latency() === 0) {
+          const handle = setImmediate(fn);
+          return () => clearImmediate(handle);
+        }
+        const handle = setTimeout(fn, ms);
+        return () => clearTimeout(handle);
+      };
+      new Function('window', 'navigator', 'setTimeout', 'clearTimeout', src)(
+        sandbox, sandbox.navigator, schedule, cancel => cancel()
+      );
+    } else {
+      new Function('window', 'navigator', src)(sandbox, sandbox.navigator);
+    }
   }
   W = sandbox.Bes3Workshop;
   assert(W, 'engine did not expose window.Bes3Workshop');
@@ -1952,8 +1970,11 @@ try {
     eq(walkOff.value.enabled, false, 'walk assist false value');
     const oem = interpret('DriveUnit', 'BIKE_LIGHT_CONFIGURATION_OEM',
       addrOf('DriveUnit', 'BIKE_LIGHT_CONFIGURATION_OEM'), [0x18, 0x01]);
-    eq(oem.display, 'OEM mode 1', 'OEM field-3 varint decodes to a mode label');
-    eq(oem.value, 1, 'OEM field-3 varint value');
+    eq(oem.display, 'hex: 18 01', 'an isolated OEM flag stays raw');
+    eq(oem.value, null, 'the OEM flag cannot supply a mode');
+    const config = interpret('DriveUnit', 'BIKE_LIGHT_CONFIGURATION_OEM',
+      addrOf('DriveUnit', 'BIKE_LIGHT_CONFIGURATION_OEM'), [0x08, 3, 0x18, 1]);
+    eq(config.value, 3, 'mode comes from field 1');
   });
 
   // Instrument the simulated transport only. No real transport is loaded.
@@ -3565,7 +3586,7 @@ if (W) {
     const pdf = readFileSync(path.join(repo, 'web', 'workshop', 'report-pdf.js'), 'utf8');
     assert(pdf.includes("const refText = opts.anonymize ? 'Redacted'"), 'the customer reference is redacted');
     assert(pdf.includes("const noteText = opts.anonymize ? 'Redacted'"), 'the notes are redacted');
-    assert(pdf.includes('doc.splitTextToSize(refText'), 'the redacted reference is what gets rendered');
+    assert(pdf.includes("if (opts.ref) paragraph(wrap(t('Customer reference'") && pdf.includes(" + refText, CW, true)"), 'only wrapped references reach the paragraph renderer');
     assert(pdf.includes('doc.splitTextToSize(noteText'), 'the redacted notes are what gets rendered');
   });
 
@@ -4545,17 +4566,28 @@ check('source: the light theme, the modal focus and the re-read control (source 
     assert(orchSrc.includes('combined.haltReason'), 'a halted run states why it halted');
   });
 
-  await checkAsync('Dev stop: a user stop finalises an incomplete report and downloads it once', async () => {
+  await checkAsync('Dev stop: a user stop retains completed work in an incomplete report', async () => {
     requirePrivate(['web/dev/live/live-orchestrator.js']);
     const O = sandbox.BES3DevOrchestrator;
     await W.startDemo();
     W.setExperimental(false);
     await O.prepare('fast-demo');
 
-    const running = O.run('fast-demo');
-    await new Promise((r) => setTimeout(r, 30));
-    O.stop();
-    const out = await running;
+    // Stop at a repeatable boundary even if the demo finishes within one timer tick.
+    const runner = sandbox.BES3DevLiveRunner;
+    const stopAfterFirst = event => {
+      if (event.type !== 'scenario:end') return;
+      runner.off(stopAfterFirst);
+      O.stop();
+    };
+    runner.on(stopAfterFirst);
+    let out;
+    try {
+      out = await O.run('fast-demo');
+    } finally {
+      runner.off(stopAfterFirst);
+    }
+    assert(out.object.groups.some(group => group.results.length), 'the report retains completed work');
     eq(out.object.terminationReason, 'user-stop', 'the report states that the user stopped the run');
     eq(out.object.incomplete, true, 'a stopped run is marked incomplete');
     assert(O.getLast(), 'the report is retained for the manual Download button');
@@ -4738,6 +4770,18 @@ check('source: the light theme, the modal focus and the re-read control (source 
     assert(btn && btn.disabled, 'an empty custom reminder cannot be written');
     const reason = ui.doc.getElementById('svcReasons');
     assert(reason && /valid date/i.test(reason.textContent), 'the unmet reason is shown next to the button');
+    const date = ui.doc.getElementById('svcDate');
+    const distance = ui.doc.getElementById('svcKm');
+    distance.value = '555';
+    date.value = '2000-01-01';
+    date.oninput();
+    assert(btn.disabled, 'a stale date blocks the combined reminder');
+    date.value = '2096-02-29';
+    date.oninput();
+    assert(!btn.disabled, 'valid leap day and distance enable staging');
+    eq(ui.doc.getElementById('svcDate'), date, 'date edits preserve the calendar element');
+    assert(/29 Feb 2096/.test(ui.doc.getElementById('svcCard').querySelector('.diff .to').textContent),
+      'the proposed reminder retains the selected calendar day');
     eq(writeFrames, 0, 'no write frames');
     eq(rpcFrames, 0, 'no RPC frames');
     await W.disconnect();
@@ -4851,7 +4895,9 @@ check('source: the light theme, the modal focus and the re-read control (source 
     assert(/id="pendingChanges"/.test(writeView().innerHTML), 'the pending panel is visible');
     assert(/Pending changes \(1\)/.test(writeView().innerHTML), 'one change is staged');
     assert(/Apply 1 change/.test(writeView().innerHTML), 'the batch button names the count');
-    assert(/Observed working/.test(writeView().innerHTML), 'the evidence label is shown');
+    const rendered = writeView().innerHTML;
+    eq(rendered.split('All writes are experimental.').length - 1, 1, 'one write notice after staging');
+    assert(/Observed working/.test(rendered.split('id="pendingChanges"')[1]), 'pending change retains its evidence');
     assert(/Verified/.test(writeView().innerHTML), 'the tier is shown as a human-readable label');
     eq(mutations, before, 'staging sends no frame');
     ui.dom.pressEscape();
@@ -5342,6 +5388,19 @@ check('source: the light theme, the modal focus and the re-read control (source 
     assert(/service interval/i.test(entries[0].label), 'the failing step is the service write');
     eq(mutations, before + 1, 'no further write frame was sent');
     assert(/Pending changes \(2\)/.test(writeView().innerHTML), 'unapplied rows stay staged');
+    const review = sandbox.Bes3WriteReview.review([{ current: 'off', intended: 'on' }, {}, {}, {}], [
+      { applied: true, after: 'on' },
+      { applied: false, interrupted: true, transmitted: true, acked: true },
+      { applied: false, blocked: true },
+    ]);
+    eq(review.verified, 1, 'only confirmed read-back counts');
+    eq(review.skipped, 1, 'unattempted steps remain distinct from blocked steps');
+    eq(review.rows.map(row => row.status).join(','), 'Verified,Unverified,Blocked,Skipped', 'partial outcome order');
+    eq(review.rows[0].before, 'off', 'previous value is preserved');
+    eq(review.rows[0].after, 'on', 'fresh read-back is preserved');
+    const receipt = ui.doc.getElementById('runResult').innerHTML;
+    assert(receipt.includes('Unverified') && receipt.includes('Skipped'), 'unknown and skipped results stay distinct');
+    assert(receipt.includes('0 / 2'), 'summary counts the entire plan');
     assert(/No further steps were sent/.test(ui.doc.getElementById('runResult').innerHTML), 'the result says the batch stopped');
   });
 
@@ -5407,6 +5466,23 @@ check('source: the light theme, the modal focus and the re-read control (source 
     assert(serial, 'the demo readout has a serial register');
     assert(!/\*/.test(String(serial.value)), 'the plain export keeps the serial value');
     assert(!JSON.stringify(masked).includes(String(serial.value)), 'the anonymised export drops the serial value');
+  });
+
+  await checkAsync('UI privacy: disconnect retains readings but clears report drafts', async () => {
+    await ui.startDemo();
+    ui.switchTab('report');
+    const field = id => ui.doc.getElementById(id);
+    const setPrivacy = checked => field('rAnon').onchange({ target: { checked } });
+    setPrivacy(false);
+    field('rRef').oninput({ target: { value: 'synthetic-reference' } });
+    field('rNotes').oninput({ target: { value: 'synthetic-note' } });
+    sandbox.Bes3WorkshopUI.render();
+    assert(field('view-report').innerHTML.includes('synthetic-note'), 'draft is present before disconnect');
+    await field('btnDisconnect').onclick();
+    assert(Object.keys(W.state.values).length > 0, 'last reading stays available');
+    assert(field('rNotes').disabled, 'report returns to anonymized mode');
+    setPrivacy(false);
+    assert(!/synthetic-(reference|note)/.test(field('view-report').innerHTML), 'private draft is discarded');
   });
 
   check('PDF component glyphs: every thumbnail component type has a vector fallback', () => {
@@ -5559,7 +5635,7 @@ check('source: the light theme, the modal focus and the re-read control (source 
           textWithLink() {},
           getTextWidth(s) { return String(s || '').length * 1.8; },
           splitTextToSize(s) { return [String(s || '')]; },
-          addPage() {},
+          addPage() {}, putTotalPages(token) { eq(token, '{bes3pages}', 'PDF page count token'); },
           addImage() { addedImages++; },
           output() { return new Blob([], { type: 'application/pdf' }); },
           save() {},
@@ -5627,7 +5703,7 @@ check('source: the light theme, the modal focus and the re-read control (source 
           textWithLink() {},
           getTextWidth(s) { return String(s || '').length * 1.8; },
           splitTextToSize(s) { return [String(s || '')]; },
-          addPage() {},
+          addPage() {}, putTotalPages(token) { eq(token, '{bes3pages}', 'PDF page count token'); },
           addImage() { imageCalls++; },
           output() { return new Blob([], { type: 'application/pdf' }); },
           save() {},
@@ -7243,8 +7319,8 @@ check('docs: workshop-write-safety quotes the current suite count', () => {
   assert(m, 'the safety document quotes a passed count');
   // The quoted number is the private suite total. In a public tree the
   // private-only checks are reported as skipped, not passed, so the total is
-  // passed + skipped + this check.
-  eq(Number(m[1]), passed + skipped + 1, 'the documented count matches this run');
+  // all completed checks plus this check, even when an earlier assertion failed.
+  eq(Number(m[1]), passed + failed + skipped + 1, 'the documented count matches this run');
 });
 
 console.log('');

@@ -26,6 +26,9 @@
 //   node tools/check-all.mjs
 //
 // Exit code 0 = no findings, 1 = at least one finding.
+import './check-locale.mjs';
+import './check-upstream.mjs';
+import './check-trace.mjs';
 import './check-battery.mjs';
 import './check-fault-guidance.mjs';
 import './check-diagnostic-scan.mjs';
@@ -162,6 +165,9 @@ if (!existsSync(appHtml)) {
   const wp = orderAt('web/workshop/write-policy.js');
   const eng = orderAt('web/workshop/engine.js');
   const ui = orderAt('web/workshop/ui.js');
+  const reportView = orderAt('web/workshop/report-view.js');
+  if (reportView >= 0 && reportView < ui) passed++;
+  else record('app-script-order', 'index.html', null, 'report-view.js must load before ui.js');
   if (wp >= 0 && eng >= 0 && wp < eng) passed++;
   else record('app-script-order', 'index.html', null, 'write-policy.js must load before engine.js');
   if (eng >= 0 && ui >= 0 && eng < ui) passed++;
@@ -277,16 +283,16 @@ const ALLOWED_PHOTO_CONST_URL = 'https://cdn.jsdelivr.net/gh/rweijnen/bosch-bes3
 // app-owned constants only.
 const ESCAPING_HELPERS = ['esc', 'escNum', 'escColor'];
 const SAFE_HELPERS = [
-  'chip', 'chipsRow', 'opChip', 'experimentalChip', 'cardChip', 'diffRow', 'issueCard', 'rawDetails',
+  'chip', 'chipsRow', 'opChip', 'diffRow', 'issueCard', 'rawDetails',
   'connBanner', 'bleLiveCard', 'bikeSvg', 'partImg', 'opt', 'fmtDate', 'fmtDateTime', 'fmtKm', 'fmtW',
-  'yesNo', 'versionLabel', 'kpi', 'serviceText', 'lightConfigLabel', 'summary', 'esc',
+  'yesNo', 'versionLabel', 'kpi', 'packOverview', 'serviceText', 'lightConfigLabel', 'summary', 'esc',
   'catalogBtn', 'stack', 'legend', 'compCards', 'remoteProbeTable', 'remoteProbeBlock', 'rowHtml', 'fmt',
   'pendingPanel', 'renderLogRow', 'renderLogHistory', 'serviceReasons',
 ];
 // These allow-listed builders render device- or file-derived values. Their
 // bodies are scanned as well, so an allow-list entry cannot hide an unescaped
 // interpolation inside a nested template.
-const SCANNED_HELPERS = ['compCards', 'remoteProbeTable', 'rowHtml', 'legend', 'stack', 'catalogBtn', 'modeRows', 'pendingPanel', 'renderLogRow', 'renderLogHistory', 'serviceReasons', 'bleLiveCard', 'portRows', 'portReasonsText', 'cardChip', 'apiHintCombinedHtml', 'writeLabResultsHtml', 'demoNoticeHtml', 'writeLabFriendlyInput'];
+const SCANNED_HELPERS = ['packOverview', 'compCards', 'remoteProbeTable', 'rowHtml', 'legend', 'stack', 'catalogBtn', 'modeRows', 'pendingPanel', 'renderLogRow', 'renderLogHistory', 'serviceReasons', 'bleLiveCard', 'portRows', 'portReasonsText', 'apiHintCombinedHtml', 'writeLabResultsHtml', 'demoNoticeHtml', 'writeLabFriendlyInput'];
 // Allow-listed fragments: whole HTML fragments built by the app above (never
 // raw device or file text).
 const SAFE_FRAGMENTS = [

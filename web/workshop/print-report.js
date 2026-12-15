@@ -18,11 +18,12 @@
       for (const [label, value] of section.rows) lines.push(label + '\t' + value);
       if (section.codes) lines.push(section.codes);
     }
+    lines.push('', report.notice);
     return lines.join('\r\n') + '\r\n';
   }
 
-  function download(data) {
-    const text = plainText(model(data));
+  function download(data, opts) {
+    const text = plainText(model(data, opts));
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
@@ -31,33 +32,63 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function model(data) {
-    const formatter = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 });
+  function model(data, opts = {}) {
+    const de = opts.language === 'de';
+    const locale = de ? 'de-DE' : 'en-GB';
+    const t = (en, german) => de ? german : en;
+    const formatter = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
     const metric = (value, unit = '') => Number.isFinite(value) ? formatter.format(value) + unit : '—';
+    const service = data.service;
+    const reminder = service?.readState === 'failed' ? t('Read failed', 'Lesen fehlgeschlagen')
+      : !service || service.readState === 'missing' || service.set == null ? t('Not read', 'Nicht ausgelesen')
+      : !service.set ? t('Not set', 'Nicht eingestellt')
+      : [service.timestamp ? new Date(service.timestamp * 1000).toLocaleDateString(locale, { dateStyle: 'medium' }) : '',
+        service.odometer ? new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(service.odometer / 1000) + ' km' : '']
+        .filter(Boolean).join(' / ');
     const sections = [{
       label: 'BES3',
-      rows: [['Total distance', metric(data.odoKm, ' km')], ['Motor distance', metric(data.odoMotorKm, ' km')],
-        ['Operating time', metric(data.powerOnH, ' h')], ['Motor assistance', metric(data.supportH, ' h')]],
+      rows: [
+        [t('Total distance', 'Gesamtstrecke'), metric(data.odoKm, ' km')],
+        [t('Service interval', 'Serviceintervall'), service?.dueAtRead ? reminder + ' · ' + t('Service due', 'Wartung fällig') : reminder],
+        [t('Motor distance', 'Motorstrecke'), metric(data.odoMotorKm, ' km')],
+        [t('Operating time', 'Betriebszeit'), metric(data.powerOnH, ' h')],
+        [t('Motor assistance', 'Mit Unterstützung'), metric(data.supportH, ' h')],
+      ],
     }];
     for (const [index, pack] of [data, data.battery2].entries()) {
       if (!pack) continue;
-      sections.push({
-        label: 'Battery' + (data.battery2 ? ' ' + (index + 1) : ''),
-        rows: [['Charge', metric(pack.soc, ' %')], ['Health', metric(pack.soh, ' %')],
-          ['Full cycles', metric(pack.cycles)], ['Remaining energy', metric(pack.remainingWh, ' Wh')],
-          ...(Number.isSafeInteger(pack.deepDischarges) && pack.deepDischarges >= 0
-            ? [['Deep discharges', metric(pack.deepDischarges)]] : []),
-          ...(Number.isFinite(pack.thermalSeconds) && pack.thermalSeconds >= 0
-            ? [['Thermal protection', metric(pack.thermalSeconds, ' s')]] : [])],
-      });
+      const rows = [
+        [t('Charge', 'Ladestand'), metric(pack.soc, ' %')],
+        [t('Health', 'Akkuzustand'), metric(pack.soh, ' %')],
+        [t('Full cycles', 'Vollladezyklen'), metric(pack.cycles)],
+        [t('Remaining energy', 'Restenergie'), metric(pack.remainingWh, ' Wh')],
+      ];
+      if (Number.isSafeInteger(pack.deepDischarges) && pack.deepDischarges >= 0) {
+        rows.push([t('Deep discharges', 'Tiefentladungen'), metric(pack.deepDischarges)]);
+      }
+      if (Number.isFinite(pack.thermalSeconds) && pack.thermalSeconds >= 0) {
+        rows.push([t('Thermal protection', 'Temperaturschutz'), metric(pack.thermalSeconds, ' s')]);
+      }
+      if (typeof pack.charging === 'boolean') {
+        rows.push([t('Charging', 'Ladevorgang aktiv'), pack.charging ? t('Yes', 'Ja') : t('No', 'Nein')]);
+      }
+      if (typeof pack.lightReserve === 'boolean') {
+        rows.push([t('Light reserve reached', 'Lichtreserve erreicht'), pack.lightReserve ? t('Yes', 'Ja') : t('No', 'Nein')]);
+      }
+      sections.push({ label: t('Battery', 'Akku') + (data.battery2 ? ' ' + (index + 1) : ''), rows });
     }
-    const codes = data.issues.filter(issue => typeof issue.code === 'string' && /^[a-f0-9]{6}$/i.test(issue.code));
-    const count = data.issuesScanned ? metric(data.issues.length) + (data.issuesTruncated ? '+' : '') : 'Not checked';
-    sections.push({ label: 'Fault memory' + ' · ' + count, rows: [], codes: codes.map(issue => issue.code).join(' · ') });
+    const issues = data.issues || [];
+    const codes = issues.filter(issue => typeof issue.code === 'string' && /^[a-f0-9]{6}$/i.test(issue.code));
+    const count = data.issuesScanned ? metric(issues.length) + (data.issuesTruncated ? '+' : '') : t('Not checked', 'Nicht geprüft');
+    sections.push({ label: t('Fault memory', 'Fehlerspeicher') + ' · ' + count, rows: [], codes: codes.map(issue => issue.code).join(' · ') });
+    const dt = new Date(data.readAt);
     return {
-      title: 'Diagnostic summary', sections,
-      date: new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(data.readAt),
-      source: data.simulated || data.source === 'demo' ? 'Simulated data' : data.source === 'file' ? 'Saved readout' : '',
+      title: t('Diagnostic summary', 'Diagnoseübersicht'), sections, locale,
+      date: data.readAt != null && Number.isFinite(dt.getTime())
+        ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(dt) : '—',
+      source: data.simulated || data.source === 'demo' ? t('Simulated data', 'Simulierte Daten')
+        : data.source === 'file' ? t('Saved readout', 'Gespeicherte Auslesung') : '',
+      notice: 'https://github.com/pogo787/bes3-workshop',
     };
   }
 
@@ -74,23 +105,25 @@
         parent.append(element);
         return element;
       };
-      doc.documentElement.lang = 'en';
+      doc.documentElement.lang = report.locale;
       doc.title = report.title;
       add(doc.head, 'style', `
-        @page { size: A4; margin: 12mm; }
+        @page { size: A4; margin: 15mm; }
         body { --accent: #006c68; --line: #cad9df; --card: #f1f6f8;
-          margin: 0; padding: 8mm; font: 11pt/1.45 system-ui, sans-serif;
+          margin: 0; padding: 0; font: 9.5pt/1.35 Arial, sans-serif;
           print-color-adjust: exact; -webkit-print-color-adjust: exact; color: #172d40; }
         body.dark { --accent: #67dfcd; --line: #436176; --card: #213e54; background: #172d40; color: #fff; }
-        body::before { content: ''; display: block; height: 1.6mm; margin-bottom: 4mm;
-          background: linear-gradient(90deg, #172d40 33.33%, #006c68 33.33% 66.67%, #2ab8a4 66.67%); }
+        body > strong:first-child::after { content: ''; display: block; height: 1.6mm; margin: 2mm 0 7mm;
+          background: linear-gradient(90deg, #172d40 55%, #006c68 55% 85%, #2ab8a4 85%); }
         body > strong:first-child, h2 { color: var(--accent); }
         h1 { margin: 4mm 0 0; font-size: 23pt; }
-        h2 { font-size: 13pt; margin: 5mm 0 1mm; border-bottom: 1px solid var(--line); }
+        h2 { font-size: 10pt; padding-bottom: 1mm; margin: 5mm 0 1mm; border-bottom: 1px solid currentColor; }
         section { break-inside: avoid; }
+        h1, h2 { break-after: avoid; }
+        div { break-inside: avoid; overflow-wrap: anywhere; }
         p { margin: 1mm 0; }
-        div { display: flex; justify-content: space-between; padding: 1mm 2mm; }
-        div:nth-of-type(odd) { background: var(--card); }
+        div { display: grid; grid-template-columns: 52mm minmax(0, 1fr); padding: 0.9mm 0; }
+        footer { margin-top: 8mm; padding-top: 2mm; border-top: 1px solid var(--line); font-size: 8pt; }
         strong { font-variant-numeric: tabular-nums; }
       `);
       doc.body.classList.toggle('dark', dark);
@@ -108,6 +141,10 @@
         }
         if (section.codes) add(block, 'p', section.codes);
       }
+      const footer = add(doc.body, 'footer');
+      const link = add(footer, 'a', report.notice);
+      link.href = report.notice;
+      link.style.color = 'inherit';
       frame.contentWindow.onafterprint = () => frame.remove();
       frame.contentWindow.print();
       setTimeout(() => frame.remove(), 120000);
@@ -118,7 +155,7 @@
   }
 
   let dark = false;
-  function mount(form, summary) {
+  function mount(form, summary, opts = {}) {
     if (!form) return;
     const theme = document.createElement('label');
     theme.className = 'check';
@@ -135,7 +172,7 @@
     hint.className = 'field__hint';
     hint.textContent = 'The summary excludes identifiers, customer reference and notes. Enable background graphics for dark printing.';
     button.onclick = () => {
-      try { print(model(summary()), dark); }
+      try { print(model(summary(), opts), dark); }
       catch { hint.textContent = 'Could not open the print dialog. Try Download PDF instead.'; }
     };
     const text = document.createElement('button');
@@ -143,7 +180,7 @@
     text.type = 'button';
     text.textContent = 'Download summary (.txt)';
     text.onclick = () => {
-      try { download(summary()); }
+      try { download(summary(), opts); }
       catch { hint.textContent = 'Could not download the summary. Check browser download settings.'; }
     };
     form.append(theme, button, text, hint);

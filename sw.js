@@ -1,7 +1,7 @@
 // Opt-in static shell. Each release installs as one batch. The browser activates
 // it only after tabs using the previous release have closed.
 'use strict';
-const release = '0.61.0';
+const release = '0.78.0';
 const scope = self.registration.scope;
 const prefix = 'bes3-shell:' + scope + ':';
 const cacheName = prefix + release;
@@ -28,12 +28,20 @@ const files = [
   'web/workshop/demo.js',
   'web/workshop/report-pdf.js',
   'web/workshop/connection-doctor.js',
+  'web/workshop/readout-check.js',
   'web/workshop/battery-check.js',
   'web/workshop/snapshots.js',
   'web/workshop/preferences.js',
   'web/workshop/diagnostic-scan.js',
   'web/workshop/offline.js',
   'web/workshop/print-report.js',
+  'web/workshop/workspace.css',
+  'web/workshop/locale.js',
+  'web/workshop/workspace.js',
+  'web/workshop/trace-analysis.js',
+  'web/workshop/trace-view.js',
+  'web/workshop/report-view.js',
+  'web/workshop/write-review.js',
   'web/workshop/ui.js',
 ];
 const urls = new Set(files.map((file) => new URL(file, scope).href));

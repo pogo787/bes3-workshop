@@ -19,16 +19,22 @@ cd "$REPO"
 # safe.directory override to this script's Git subprocesses only.
 export GIT_CONFIG_COUNT=1
 export GIT_CONFIG_KEY_0=safe.directory
-export GIT_CONFIG_VALUE_0='*'
+export GIT_CONFIG_VALUE_0="$REPO"
 
 NO_PUSH=0
-if [[ "${1:-}" == "--no-push" ]]; then
+if [[ $# == 1 && "${1:-}" == "--no-push" ]]; then
   NO_PUSH=1
 elif [[ $# -gt 0 ]]; then
   echo "Usage: tools/gitlab-push.sh [--no-push]" >&2
   exit 2
 fi
 
+if [[ "$NO_PUSH" == 0 && "$(git branch --show-current)" != main ]]; then
+  echo 'Host publication requires main. Use --no-push for a feature branch.' >&2
+  exit 1
+fi
+git diff --cached --check
+git diff --check
 LOG="$(mktemp)"
 cleanup() {
   rm -f "$LOG"

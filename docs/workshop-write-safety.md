@@ -204,13 +204,12 @@ range, so it is guarded on top of the normal policy:
 ## Write Lab (registry-bound generic writes)
 
 The Workshop exposes a generic writer (`GENERIC_WRITE`, evidence `untested`) as
-the **Write Lab**: an always-visible card in the Configure tab. It never offers
-a free-form address. Its header carries the single chip `Experimental ·
-Untested`; the one warning paragraph says the target always comes from the
-address registry, that staged rows are applied as one visible batch, re-read
-when the register is readable, and that nothing is retried or rolled back.
+the **Write Lab** in the Write tab. It only accepts targets from the address
+registry. Review staged rows together before applying them. The Workshop
+reads back readable registers and never automatically retries or rolls back
+a write.
 
-- **Always visible card.** Component filter chips, a live search field, a
+- **Write Lab controls.** Component filter chips, a live search field, a
   register result list, the selected register, the current value and registry
   kind, a kind-matched value editor, a collapsible "Raw payload (hex)" section
   (collapsed by default) and exactly one Write button are always present.
@@ -238,7 +237,7 @@ when the register is readable, and that nothing is retried or rolled back.
   payload and stage the row. The typed register-name gate is deferred to Apply,
   once for the whole batch. The unmet step is also listed next to the button
   ("Next: …"). Cancelling any step sends nothing.
-- **Consent on entering the Configure tab.** Opening the Configure tab asks once
+- **Consent on entering the Write tab.** Opening the Write tab asks once
   per session for the consent to write ("Enable experimental writes?"). Accepting
   enables the writes for that session; cancelling leaves the Configure controls
   read-only and shows a banner with an "Enable experimental writes" button that
@@ -310,11 +309,10 @@ when the register is readable, and that nothing is retried or rolled back.
 
 ## Evidence labels
 
-Every operation carries an evidence label, surfaced as a chip on its control
-(`web/workshop/write-policy.js` `describeOp`, `EVIDENCE_LABEL`). Each
-hardware-changing card header carries a single grey `Experimental` chip, while
-the control rows carry only the evidence label below, so the two are not
-repeated:
+The Write tab displays **All writes are experimental** once above the tools.
+The pending changes panel shows operation-specific evidence from
+`describeOp` in `web/workshop/write-policy.js`. Fault clearing displays its
+evidence separately because it is available from the readout.
 
 | Label | Meaning |
 | --- | --- |
@@ -454,9 +452,8 @@ phases:
     gates Connect and Demo, that it has no Cancel, keeps acceptance in memory only
     (no storage API) and states the non-affiliation, risk and experimental-writes
     wording; that the interrupted log chip reads "unverified — interrupted" (never
-    "rejected"); that each card header carries exactly one `Experimental` chip and
-    the control rows carry evidence only, with a plain Write Lab title and one
-    combined warning paragraph; that the progress modal uses one batch approval
+    "rejected"); that one shared experimental notice covers all six write
+    tools and that the Write Lab retains its combined warning paragraph; that the progress modal uses one batch approval
     and stops the remaining steps when it closes; that the light-power control is
     a bounded, read-gated number input offered as an optional step of the light
     write plan and that its card states the observed evidence and no
@@ -488,14 +485,11 @@ transport, no network, no hardware, and it writes no files:
 node tools/check-workshop-light.mjs
 ```
 
-Status (executed): Node.js **v24.22.1**. `node --check` passed for
-`write-policy.js`, `engine.js`, `ui.js` and this runner; the runner reported
-**288 passed, 0 failed, 0 skipped** (the policy/source checks plus the engine
-checks against the simulated transport); `git diff --check` was clean. One of the
-source checks validates the System ID card's experimental/untested wording at
-source level; it is not browser execution. This establishes the policy and the
-engine's offline wiring only. It is **not** browser/UI execution and it does not
-establish behavior on real firmware or hardware.
+The private suite reported **289 passed, 0 failed, 0 skipped** on Node.js
+**v24.24.0**. Public exports omit the private Dev workbench and report its
+checks as skipped. The suite exercises the interface through a simulated
+DOM, including clearing private report fields on manual disconnect.
+Real browser and hardware behaviour require separate verification.
 
 ## Live-hardware boundary (future phase)
 

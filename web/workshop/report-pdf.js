@@ -1,29 +1,39 @@
 // BES3 Workshop – eBike report (PDF, A4, vector via jsPDF)
-// Page structure follows a typical workshop eBike report:
-// Overview · eBike statistics · Components & battery · Configuration & assistance modes
-// · Software versions · (optional) Diagnostic results.
 // Deliberately without any Bosch logo or trademarks of Bosch tools: unofficial report.
 (function () {
   'use strict';
 
   const C = {
-    ink: [0, 0, 0], ink2: [49, 68, 80], ink3: [77, 97, 111], muted: [91, 109, 121],
+    ink: [0, 0, 0], ink2: [49, 68, 80], ink3: [77, 97, 111],
     slate: [23, 45, 64], teal: [0, 108, 104], mint: [42, 184, 164],
-    card: [241, 246, 248], line: [202, 217, 223], ok: [0, 119, 81], warn: [164, 87, 0], bad: [186, 36, 57],
-    link: [0, 98, 168], white: [255, 255, 255],
+    line: [202, 217, 223],
   };
   // Clean generic accent stripe (slate → workshop teal)
   const STRIPE = [C.slate, C.teal, C.mint];
-  // Share the frame and battery coordinates with the overview SVG.
+  // One side elevation for the screen and PDF. All dimensions are in the same
+  // drawing units, including stroke widths. Only the palette and scale change.
   const GEO = {
-    bb: [138, 122],
+    width: 420, height: 236,
+    bb: [171, 157],
     tubes: [
-      [[70, 118], [138, 122]], [[70, 118], [122, 70]], [[138, 122], [122, 70]],
-      [[122, 70], [224, 48]], [[138, 122], [232, 68]], [[224, 48], [232, 68]],
-      [[232, 68], [260, 118]], [[122, 70], [113, 41]], [[100, 39], [127, 41]],
-      [[224, 48], [218, 33]], [[218, 33], [237, 26]], [[237, 26], [248, 26]],
+      [[80, 153], [171, 157]], [[80, 153], [148, 97]],
+      [[135, 49], [171, 157]], [[150, 94], [284, 48]],
+      [[276, 31], [340, 153]], [[171, 157], [297, 72]],
     ],
-    batt: [[154, 113], [215, 78]],
+    batt: [[194, 141], [280, 84]],
+    draw(line, circle) {
+      for (const hub of [[80, 153], [340, 153]]) {
+        circle(hub, 69, 'slate', 13);
+        circle(hub, 7, 'slate');
+      }
+      for (const [a, b] of this.tubes) line(a, b, 'slate', 9);
+      line([117, 48], [154, 48], 'slate', 10);
+      line([276, 31], [300, 20], 'slate', 8);
+      line([300, 20], [310, 20], 'slate', 8);
+      line(...this.batt, 'teal', 22);
+      circle(this.bb, 17, 'slate');
+      circle(this.bb, 7, 'teal');
+    },
   };
   window.Bes3BikeGeometry = GEO;
   const PAGE_W = 210; const PAGE_H = 297; const M = 14; const CW = PAGE_W - 2 * M;
@@ -135,12 +145,6 @@
     doc.setLineCap('butt'); doc.setLineJoin('miter');
   }
 
-  function mask(s) {
-    if (!s) return s;
-    const str = String(s);
-    if (str.length <= 4) return '****';
-    return str.slice(0, 2) + str.slice(2, -2).replace(/[0-9A-Za-z]/g, '*') + str.slice(-2);
-  }
   // EB13100000 -> "EB13 100 000" (grouped for readability)
   function fmtPart(p) {
     if (!p) return p;
@@ -303,401 +307,156 @@
     return true;
   }
 
-  function build(d, opts) {
+  // Page measurements are millimetres. Keep document language independent of the UI.
+  function build(d, opts = {}) {
+    opts = { ...opts, anonymize: opts.anonymize !== false };
     const { jsPDF } = window.jspdf;
-    const H = opts.helpers;
+    const H = opts.helpers || {};
     const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
-    doc.setProperties({ title: `eBike Report ${d.brand || ''}`.trim(), subject: 'Bosch Smart System – unofficial diagnostic report', creator: 'BES3 Workshop' });
-    const createdTxt = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-    const A = (s) => (opts.anonymize ? mask(s) : s);
-    const NF1 = H.NF1; const NF0 = H.NF0; const NF2 = H.NF2;
-    const dash = 'Not available';
+    const de = opts.language === 'de';
+    const locale = de ? 'de-DE' : 'en-GB';
+    const t = (en, german) => de ? german : en;
+    const title = t('eBike diagnostic report', 'eBike-Diagnosebericht');
+    const repository = 'github.com/pogo787/bes3-workshop';
+    doc.setProperties({ title, subject: repository, creator: 'BES3 Workshop' });
+    doc.setLanguage?.(locale);
+
+    const nf = [0, 1, 2].map(maximumFractionDigits => new Intl.NumberFormat(locale, { maximumFractionDigits }));
+    const dash = '–';
+    const metric = (v, unit = '', places = 1, divisor = 1) =>
+      Number.isFinite(v) ? nf[places].format(v / divisor) + (unit ? ' ' + unit : '') : dash;
+    const date = (value, withTime = false) => {
+      const dt = new Date(value);
+      if (value == null || !Number.isFinite(dt.getTime())) return dash;
+      return dt.toLocaleString(locale, { dateStyle: 'medium', ...(withTime ? { timeStyle: 'short' } : {}) });
+    };
+    const yesNo = (v) => typeof v === 'boolean' ? (v ? t('Yes', 'Ja') : t('No', 'Nein')) : dash;
+    const onOff = (v) => typeof v === 'boolean' ? (v ? t('On', 'Ein') : t('Off', 'Aus')) : dash;
+    const redacted = t('Hidden', 'Ausgeblendet');
+    const identifier = (v) => !v ? dash : opts.anonymize ? redacted : v;
+    const display = (v) => v == null || v === '' ? dash : String(v).replace(/[\r\n\t]+/g, ' ');
+    const componentTitle = t('Components and software', 'Komponenten und Software');
+    const components = d.comps || [];
     const issues = d.issues || [];
-    let pageNo = 0;
-
-    // ------------------------------------------------------------ frame
-    function stripe(y, h) {
-      const w = CW / STRIPE.length;
-      STRIPE.forEach((c, i) => { fill(doc, c); doc.rect(M + i * w, y, w + 0.05, h, 'F'); });
+    const modes = d.modes || [];
+    const demo = d.simulated || d.source === 'demo';
+    const source = demo ? t('Demo · Simulated data', 'Demo · Simulierte Daten')
+      : d.source === 'file' ? t('Saved readout', 'Gespeicherte Auslesung') : t('Bike readout', 'Fahrzeugauslesung');
+    const readAt = date(d.readAt, true);
+    const created = date(new Date());
+    const componentName = (key, fallback) => ({
+      RemoteControl: t('Control unit', 'Bedieneinheit'), DriveUnit: t('Drive unit', 'Antrieb'),
+      HeadUnit: 'Display', Battery: t('Battery', 'Akku'), Battery2: t('Battery 2', 'Akku 2'),
+      MiniRemote: 'Mini Remote', AntiLockBrakeSystem: 'ABS', GearShift: t('Gear system', 'Schaltung'),
+    })[key] || fallback || key;
+    let page = 0;
+    let pageHeading = title;
+    const version = window.Bes3WritePolicy?.VERSION?.version;
+    let y = 0;
+    const bottom = PAGE_H - 23;
+    const right = PAGE_W - M;
+    function rule(at, c = C.line, width = 0.2) {
+      stroke(doc, c); doc.setLineWidth(width); doc.line(M, at, right, at);
     }
-    function wordmark(xr, y) {
-      font(doc, 13, 'normal', C.ink3); const w2 = doc.getTextWidth('Workshop');
-      doc.text('Workshop', xr, y, { align: 'right' });
-      font(doc, 13, 'bold', C.teal); doc.text('BES3', xr - w2 - 1.6, y, { align: 'right' });
-    }
-    function header() {
-      stripe(6, 1.6);
-      font(doc, 21, 'bold', C.slate); doc.text('eBike Report', M, 20.5);
-      font(doc, 15, 'normal', C.ink); doc.text(d.brand || 'Bosch Smart System', M, 29);
-      wordmark(PAGE_W - M, 19);
-      const demoData = d.simulated === true || d.source === 'demo';
-      font(doc, 7, 'normal', C.ink3); doc.text(demoData ? 'Demo – simulated data' : 'unofficial diagnostic report', PAGE_W - M, 24, { align: 'right' });
-    }
-    function footer() {
-      stroke(doc, C.line); doc.setLineWidth(0.25); doc.line(M, PAGE_H - 18, PAGE_W - M, PAGE_H - 18);
-      font(doc, 8, 'bold', C.ink); doc.text(`Page ${pageNo}`, M, PAGE_H - 13.5);
-      font(doc, 8, 'normal', C.ink2);
-      const demoData = d.simulated === true || d.source === 'demo';
-      const src = demoData ? 'Demo (simulated data)' : d.source === 'file' ? 'from saved readout' : `Read ${H.fmtDateTime(new Date(d.readAt))}`;
-      doc.text(`Created: ${createdTxt} | ${src} | BES3 Workshop`, PAGE_W - M, PAGE_H - 13.5, { align: 'right' });
-      font(doc, 6.2, 'normal', C.ink3);
-      doc.text('Unofficial report, not affiliated with or endorsed by Robert Bosch GmbH. Values as reported by the bike.', M, PAGE_H - 9.3);
-      const pre = 'Based on open source: ';
-      doc.text(pre, M, PAGE_H - 6.3);
-      let x = M + doc.getTextWidth(pre);
-      color(doc, C.link);
-      CREDITS.forEach((c, i) => {
-        doc.textWithLink(c.label, x, PAGE_H - 6.3, { url: c.url });
-        x += doc.getTextWidth(c.label);
-        if (i < CREDITS.length - 1) { color(doc, C.ink3); doc.text(' · ', x, PAGE_H - 6.3); x += doc.getTextWidth(' · '); color(doc, C.link); }
-      });
-    }
-    function newPage() {
-      if (pageNo > 0) doc.addPage();
-      pageNo += 1;
-      header(); footer();
-    }
-    const CREDITS = [
-      { label: 'github.com/rweijnen/bosch-bes3-reader', url: 'https://github.com/rweijnen/bosch-bes3-reader' },
-      { label: 'github.com/radiohound/bosch-smart-system-ble', url: 'https://github.com/radiohound/bosch-smart-system-ble' },
-      { label: 'github.com/revlat/bes3-analyzer', url: 'https://github.com/revlat/bes3-analyzer/tree/main' },
-    ];
-    function h1(t, y) { font(doc, 15.5, 'bold', C.teal); doc.text(t, M, y); return y + 5.5; }
-    function badge(x, y, kind) {
-      // kind: 'ok' | 'warn' | 'bad'
-      fill(doc, kind === 'ok' ? C.ok : kind === 'bad' ? C.bad : C.warn); doc.circle(x, y, 2.7, 'F');
-      stroke(doc, C.white); doc.setLineWidth(0.55); doc.setLineCap('round');
-      if (kind === 'ok') { doc.line(x - 1.2, y + 0.05, x - 0.35, y + 0.95); doc.line(x - 0.35, y + 0.95, x + 1.3, y - 0.85); }
-      else { doc.line(x, y - 1.35, x, y + 0.35); doc.line(x, y + 1.25, x, y + 1.3); }
-      doc.setLineCap('butt');
-    }
-    function card(x, y, w, h, c = C.card) { fill(doc, c); doc.rect(x, y, w, h, 'F'); }
-    const CARD_H = 13.2; const GAP = 3;
-    function infoCard(x, y, w, label, value, mark) {
-      card(x, y, w, CARD_H);
-      font(doc, 8.6, 'bold', C.ink); doc.text(label, x + 4.5, y + 5.4);
-      font(doc, 8.6, 'normal', C.ink2);
-      const v = doc.splitTextToSize(String(value == null || value === '' ? dash : value), w - (mark ? 16 : 9));
-      doc.text(v[0], x + 4.5, y + 10);
-      if (mark) badge(x + w - 7, y + CARD_H / 2, mark);
-    }
-    function grid2(y, items) {
-      const w = (CW - GAP) / 2;
-      items.forEach((it, i) => infoCard(M + (i % 2) * (w + GAP), y + Math.floor(i / 2) * (CARD_H + GAP), w, it[0], it[1], it[2]));
-      return y + Math.ceil(items.length / 2) * (CARD_H + GAP);
-    }
-
-    // ------------------------------------------------------------ generic eBike silhouette
-    function bike(x, y, w) {
-      const s = w / 330;
-      const P = (px, py) => [x + px * s, y + py * s];
-      const seg = (a, b, c, width) => {
-        stroke(doc, c); doc.setLineWidth(width * s);
-        doc.line(...P(...a), ...P(...b));
-      };
-      const disc = (center, radius, c, width = 0) => {
-        if (width) { stroke(doc, c); doc.setLineWidth(width * s); }
-        else fill(doc, c);
-        doc.circle(...P(...center), radius * s, width ? 'S' : 'F');
-      };
-      doc.setLineCap('round');
-      const hubs = [[70, 118], [260, 118]];
-      for (const [cx, cy] of hubs) {
-        for (let i = 0; i < 8; i++) {
-          const angle = i * Math.PI / 8;
-          const dx = 43 * Math.cos(angle); const dy = 43 * Math.sin(angle);
-          seg([cx - dx, cy - dy], [cx + dx, cy + dy], C.line, 1);
-        }
-        disc([cx, cy], 43, C.muted, 2);
-        disc([cx, cy], 50, C.slate, 8);
-        disc([cx, cy], 11, C.line, 3);
-      }
-      // Chain, frame, suspension fork and integrated battery.
-      seg([70, 111], [138, 110], C.muted, 2);
-      seg([70, 125], [138, 134], C.muted, 2);
-      GEO.tubes.forEach(([a, b]) => seg(a, b, C.slate, 6));
-      seg([100, 39], [111, 40], C.slate, 9);
-      seg([244, 89], [257, 113], C.teal, 9);
-      seg([122, 70], [224, 48], C.teal, 8);
-      seg(...GEO.batt, C.teal, 15);
-      seg([162, 105], [199, 84], C.mint, 3);
-      for (const hub of hubs) {
-        disc(hub, 6, C.slate);
-        disc(hub, 2.5, C.mint);
-      }
-      disc(GEO.bb, 14, C.slate);
-      disc(GEO.bb, 9, C.teal);
-      disc(GEO.bb, 4, C.white);
-      seg(GEO.bb, [151, 139], C.ink3, 4);
-      seg([145, 139], [158, 139], C.slate, 4);
-      doc.setLineCap('butt');
-    }
-
-    // ============================================================ page 1 – overview
-    newPage();
-    bike(M, 38, 92);
-    const issueCount = issues.length;
-    const allOk = d.issuesScanned && !issueCount && !d.locked;
-    const du = d.comps.find((c) => c.key === 'DriveUnit') || {};
-    let y = h1('Overview', 104);
-    y = grid2(y, [
-      ['Total distance', d.odoKm != null ? `eBike: ${NF1.format(d.odoKm)} km` : null],
-      ['Service interval', d.service.set ? H.serviceText(d.service) : 'Not set'],
-      ['Battery state of charge', d.soc != null ? `${d.soc} %${d.battery2 && d.battery2.soc != null ? ` / ${d.battery2.soc} %` : ''}` : null],
-      ['Software version', du.sw ? `Drive unit ${du.sw}` : null],
-      ['General condition', !d.issuesScanned ? 'Not checked' : allOk ? 'All good' : 'Needs attention', d.issuesScanned ? (allOk ? 'ok' : 'warn') : null],
-      ['Diagnostic results', !d.issuesScanned ? 'Not read' : issueCount ? `${issueCount === 1 ? '1 fault entry' : `${issueCount} fault entries`} (${issues.map((i) => i.code || i.issueId).join(', ')})` : 'All good', d.issuesScanned ? (issueCount ? 'warn' : 'ok') : null],
-    ]);
-    y = h1('eBike information', y + 7);
-    y = grid2(y, [
-      ['Bike model ID', A(d.modelId)],
-      ['Brand', d.brand],
-      ['Product line', d.line],
-      ['eBike ID', A(d.oemBikeId)],
-      ['Bosch System ID', A(d.bikeId)],
-      ['Battery key lock number', A(d.keyLock)],
-      ['Max. assisted speed', d.legal != null ? `${NF1.format(d.legal)} km/h` : null],
-      ['Bike category', d.category],
-    ]);
-    y = h1('Workshop information', y + 7);
-    {
-      const w = (CW - GAP) / 2;
-      font(doc, 8.6, 'normal', C.ink2);
-      // The customer reference/address and notes are the most personal fields
-      // in the report. The anonymise switch must redact them completely, not
-      // apply the partial mask used for identifiers.
-      const refText = opts.anonymize ? 'Redacted' : (opts.ref || 'Not specified');
-      const noteText = opts.anonymize ? 'Redacted' : opts.notes;
-      const refL = doc.splitTextToSize(refText, w - 9).slice(0, 5);
-      const noteL = noteText ? doc.splitTextToSize(noteText, w - 9).slice(0, 5) : [];
-      const bh = Math.max(24, 10 + Math.max(refL.length, noteL.length) * 4.1 + 4);
-      card(M, y, w, bh);
-      font(doc, 8.6, 'bold', C.ink); doc.text('Customer reference / address', M + 4.5, y + 6);
-      font(doc, 8.6, 'normal', C.ink2); doc.text(refL, M + 4.5, y + 11);
-      if (noteL.length) {
-        card(M + w + GAP, y, w, bh);
-        font(doc, 8.6, 'bold', C.ink); doc.text('Notes', M + w + GAP + 4.5, y + 6);
-        font(doc, 8.6, 'normal', C.ink2); doc.text(noteL, M + w + GAP + 4.5, y + 11);
-      }
-    }
-
-    // ============================================================ page 2 – statistics
-    newPage();
-    y = h1('eBike statistics (since first use)', 46);
-    const modes = d.modes.filter((m) => m.distance != null);
-    const eff = (m) => (m.distance ? (m.energy || 0) / (m.distance / 1000) : 0);
-    function layoutWidths(vals) {
-      const sum = vals.reduce((a, b) => a + b, 0) || 1;
-      const minW = 14; const gap = 0.9;
-      let widths = vals.map((v) => Math.max(minW, (v / sum) * CW));
-      const scale = (CW - gap * (vals.length - 1)) / widths.reduce((a, b) => a + b, 0);
-      return { widths: widths.map((w) => w * scale), gap };
-    }
-    function hills(x, base, w, c, amp) {
-      // hill silhouette for the distance bar
-      fill(doc, c);
-      const n = Math.max(1, Math.round(w / 48));
-      const pts = []; const N = 36;
-      for (let k = 0; k <= N; k++) {
-        const t = k / N;
-        const yy = base - 2.6 - amp * (0.5 - 0.5 * Math.cos(2 * Math.PI * n * t)) * (w < 22 ? 0.5 : 1);
-        pts.push([x + t * w, yy]);
-      }
-      const segs = [];
-      for (let k = 1; k < pts.length; k++) segs.push([pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]]);
-      segs.push([0, base - pts[pts.length - 1][1]]); segs.push([-w, 0]);
-      doc.lines(segs, pts[0][0], pts[0][1], [1, 1], 'F', true);
-      doc.rect(x, base - 2.6, w, 2.6, 'F');
-    }
-    function segBar(title, total, getter, fmt, caption, y0, hilly, barModes = modes) {
-      font(doc, 11, 'normal', C.ink); doc.text(title, M, y0);
-      font(doc, 15, 'bold', C.ink); doc.text(barModes.length ? total : 'Not available', M, y0 + 7.5);
-      const base = y0 + (hilly ? 22 : 14.5);
-      if (!barModes.length) { font(doc, 8.5, 'normal', C.ink3); doc.text('Connect the eBike live to read ride statistics.', M, y0 + 14); return y0 + 24; }
-      const vals = barModes.map(getter);
-      const { widths, gap } = layoutWidths(vals);
-      const maxV = Math.max(...vals) || 1;
+    function newPage(heading) {
+      pageHeading = heading;
+      if (page) doc.addPage();
+      page++;
+      font(doc, 9, 'normal', C.ink2);
+      doc.text(source + '   /   ' + readAt, M, 14);
+      font(doc, 12, 'bold', C.teal);
+      doc.text('BES3 Workshop' + (version ? '  v' + version : ''), right, 14, { align: 'right' });
       let x = M;
-      barModes.forEach((m, i) => {
-        const c = hexToRgb(m.color);
-        if (hilly && vals[i] > 0 && m.configId !== '0') hills(x, base, widths[i], c, 3 + 5 * (vals[i] / maxV));
-        else { fill(doc, c); doc.rect(x, base - 2.6, widths[i], 2.6, 'F'); }
-        const cx = x + widths[i] / 2;
-        font(doc, 7.8, 'normal', C.ink); doc.text(String(m.name || '').slice(0, 10), cx, base + 4.6, { align: 'center' });
-        font(doc, 7.8, 'bold', C.ink); doc.text(fmt(vals[i]), cx, base + 9.2, { align: 'center' });
-        x += widths[i] + gap;
+      STRIPE.forEach((c, i) => {
+        const w = CW * [0.55, 0.3, 0.15][i];
+        fill(doc, c); doc.rect(x, 16.5, w, 1.65, 'F'); x += w;
       });
-      font(doc, 6.8, 'normal', C.ink); doc.text(caption, PAGE_W - M, base + 14, { align: 'right' });
-      stroke(doc, C.line); doc.setLineWidth(0.25); doc.line(M, base + 16.5, PAGE_W - M, base + 16.5);
-      return base + 27;
+      rule(278);
+      font(doc, 8, 'bold', C.slate);
+      doc.text(t('Page ', 'Seite ') + page + ' / {bes3pages}', M, 282.5);
+      font(doc, 8, 'normal', C.ink2);
+      doc.text(title + '   /   ' + t('Created ', 'Erstellt ') + created, right, 282.5, { align: 'right' });
+      font(doc, 8, 'normal', C.teal);
+      doc.textWithLink(repository, M, 287, { url: 'https://' + repository });
+      font(doc, 22.5, 'bold', C.slate);
+      doc.text(heading, M, 36);
+      y = 46;
     }
-    const nf = (v, nfmt) => (v === 0 ? '0' : nfmt.format(v));
-    const totD = modes.reduce((a, m) => a + (m.distance || 0), 0);
-    const totE = modes.reduce((a, m) => a + (m.energy || 0), 0);
-    // The bike's own totals are the only source for the untracked remainder.
-    // If either total was not read, Other is skipped for that quantity.
-    const totalDistM = d.odoKm != null ? d.odoKm * 1000 : null;
-    const totalEnergyWh = d.totalEnergyWh != null ? d.totalEnergyWh : null;
-    const otherD = otherShare(totalDistM, modes.map((m) => m.distance), 50);
-    const otherE = otherShare(totalEnergyWh, modes.map((m) => m.energy), 5);
-    const distModes = withOtherSegment(modes, otherD, 'distance');
-    const energyModes = withOtherSegment(modes, otherE, 'energy');
-    const distTotal = otherD.visible ? totalDistM : totD;
-    const energyTotal = otherE.visible ? totalEnergyWh : totE;
-    const otherEff = otherEfficiency(otherD, otherE);
-    const effModes = modes.slice();
-    if (otherEff.visible) effModes.push({ name: 'Other', color: OTHER_COLOR, other: true, distance: otherD.value, energy: otherE.value });
-    y = segBar('Distance ridden', `${NF1.format(distTotal / 1000)} km`, (m) => (m.distance || 0) / 1000, (v) => nf(v, NF1), 'Distance ridden per assistance mode (km)', y + 5, true, distModes);
-    y = segBar('Energy consumption (assistance modes)', `${NF2.format(energyTotal / 1000)} kWh`, (m) => (m.energy || 0) / 1000, (v) => nf(v, NF2), 'Energy consumption per assistance mode (kWh)', y, false, energyModes);
-    y = segBar('Average energy consumption', `${NF2.format(totD ? totE / (totD / 1000) : 0)} Wh/km`, eff, (v) => nf(v, NF2), 'Average energy consumption per assistance mode (Wh/km)', y, false, effModes);
-    if (otherD.visible || otherE.visible) {
-      font(doc, 6.8, 'normal', C.ink3);
-      doc.text(doc.splitTextToSize('Other: ' + OTHER_NOTE, CW), M, y + 1);
-      y += 6;
+    function ensure(height, heading) {
+      if (y + height > bottom) newPage(heading);
     }
-
-    // operating hours + cadence
-    {
-      const lw = 112;
-      font(doc, 11, 'normal', C.ink);
-      doc.text(doc.splitTextToSize('Total operating time with assistance', 60), M, y);
-      doc.text('Total operating time', M + lw, y, { align: 'right' });
-      doc.text(doc.splitTextToSize('Average rider cadence', 44), M + lw + 10, y);
-      const cadenceRpm = finiteNumber(d.cadence);
-      const hasCadence = cadenceRpm !== null && cadenceRpm >= 0;
-      font(doc, 15, 'bold', C.ink);
-      doc.text(d.supportH != null ? `${NF0.format(d.supportH)} h` : '–', M, y + 13);
-      doc.text(d.powerOnH != null ? `${NF0.format(d.powerOnH)} h` : '–', M + lw, y + 13, { align: 'right' });
-      doc.text(hasCadence ? `${cadenceRpm} rpm` : '–', M + lw + 10, y + 13);
-      fill(doc, [80, 170, 245]); doc.rect(M, y + 19, lw, 2.6, 'F');
-      if (d.supportH != null && d.powerOnH) { fill(doc, [0, 110, 180]); doc.rect(M, y + 19, lw * Math.min(1, d.supportH / d.powerOnH), 2.6, 'F'); }
-      // cadence: one horizontal bar, 0..120 rpm. The track is grey and the fill
-      // blue, so a 64 % fill cannot be mistaken for a full bar; the black value
-      // text is set explicitly instead of inheriting a previous drawing colour.
-      const cx0 = M + lw + 10; const cw2 = PAGE_W - M - cx0;
-      stroke(doc, CADENCE_COLORS.track); doc.setLineWidth(2.6); doc.setLineCap('butt');
-      doc.line(cx0, y + 20.3, cx0 + cw2, y + 20.3);
-      if (hasCadence) {
-        const frac = cadenceFill(cadenceRpm) / 100;
-        fill(doc, CADENCE_COLORS.fill); doc.rect(cx0, y + 19, cw2 * frac, 2.6, 'F');
+    function section(label) {
+      font(doc, 10, 'bold', C.teal); doc.text(label, M, y);
+      rule(y + 1.9, C.slate, 0.26);
+      y += 7;
+    }
+    function wrap(text, width, bold = false, size = 9) {
+      font(doc, size, bold ? 'bold' : 'normal', bold ? C.slate : C.ink2);
+      return doc.splitTextToSize(display(text), width);
+    }
+    function paragraph(lines, heading, bold = false) {
+      for (const ln of lines) {
+        ensure(4.5, heading);
+        font(doc, 9, bold ? 'bold' : 'normal', bold ? C.slate : C.ink2);
+        doc.text(ln, M, y);
+        y += 4.5;
       }
-      font(doc, 6.8, 'normal', C.muted);
-      doc.text('0 rpm', cx0, y + 27);
-      doc.text('120 rpm', cx0 + cw2, y + 27, { align: 'right' });
-      y += 34;
     }
-    // battery energy & health
-    stroke(doc, C.line); doc.setLineWidth(0.25); doc.line(M, y - 4, PAGE_W - M, y - 4);
-    font(doc, 11, 'normal', C.ink); doc.text('Energy delivered by battery', M, y + 4);
-    doc.text('Battery state of health', PAGE_W - M, y + 4, { align: 'right' });
-    font(doc, 15, 'bold', C.ink);
-    doc.text(d.deliveredWh != null ? `${NF1.format(d.deliveredWh / 1000)} kWh` : '–', M, y + 11.5);
-    doc.text(d.soh != null ? `${d.soh} %` : '–', PAGE_W - M, y + 11.5, { align: 'right' });
-    fill(doc, [120, 200, 150]); doc.rect(M, y + 16, CW, 2.6, 'F');
-    if (d.soh != null) { fill(doc, C.ok); doc.rect(M, y + 16, (CW * Math.min(100, d.soh)) / 100, 2.6, 'F'); }
-    font(doc, 6.8, 'normal', C.ink); doc.text(`Full charge cycles: ${d.cycles != null ? NF1.format(d.cycles) : '–'}`, PAGE_W - M, y + 23, { align: 'right' });
-
-    // ============================================================ page 3 – components
-    newPage();
-    y = h1('Components', 46);
-    const comps = d.comps.filter((c) => c.present || (c.core && c.key !== 'MiniRemote'));
-    const cw = (CW - GAP) / 2; const ch = comps.length > 4 ? 46 : 52;
-    comps.forEach((c, i) => {
-      const x = M + (i % 2) * (cw + GAP); const yy = y + Math.floor(i / 2) * (ch + GAP);
-      if (!c.present) {
-        stroke(doc, C.line); doc.setLineWidth(0.35); doc.rect(x, yy, cw, ch, 'S');
-        drawIcon(c.key, x + 4, yy + 4, C.muted);
-        font(doc, 8.5, 'normal', C.muted); doc.text(c.type, x + 16, yy + 8);
-        font(doc, 13, 'bold', C.muted); doc.text('Not connected', x + 16, yy + 14.5);
-        if (c.hint) { font(doc, 7.5, 'normal', C.muted); doc.text(doc.splitTextToSize(c.hint, cw - 22).slice(0, 2), x + 16, yy + 20); }
-        return;
+    // A block consists of pairs of label/value columns. Calculate line breaks
+    // before page placement, including the longer labels used in German.
+    function block(label, rows, component) {
+      const inset = component ? 23 : 0;
+      const widths = component ? [39, 41, 38, CW - inset - 118] : [48, 44, 44, CW - 136];
+      const layout = rows.map(row => row.map((v, i) =>
+        wrap(v, (row.length === 2 && i === 1 ? CW - inset - widths[0] : widths[i]) - 3, i % 2 === 1)));
+      const heights = layout.map(row => Math.max(1, ...row.map(lines => lines.length)) * 4.1 + 1.5);
+      const titleLines = wrap(label, CW - (component ? 24 : 0), true, 10);
+      const extent = titleLines.length * 4.5 + 6 + heights.reduce((a, b) => a + b, 0);
+      const continued = component ? componentTitle : pageHeading;
+      ensure(Math.min(extent, 130), continued);
+      if (component) {
+        if (!drawComponentPhoto(component, M, y - 2, 18, 14)) drawComponentGlyph(doc, component.key, M, y - 2);
       }
-      card(x, yy, cw, ch);
-      // The component photo when one is available (embedded map, or the photo
-      // loaded with the header button); the vector icon otherwise.
-      if (!drawComponentPhoto(c, x + 3, yy + 3, 11, 10.5)) drawIcon(c.key, x + 4, yy + 4, C.ink);
-      font(doc, 8.5, 'normal', C.ink); doc.text(c.type, x + 16, yy + 8);
-      font(doc, 13, 'bold', C.ink); doc.text(doc.splitTextToSize(c.name || c.key, cw - 20)[0], x + 16, yy + 14.5);
-      badge(x + 18.5, yy + 24, 'ok');
-      font(doc, 8.5, 'normal', C.ink); doc.text('OK', x + 23, yy + 25.2);
-      const c1 = x + 16; const c2 = x + 16 + (cw - 18) / 2;
-      const kv = (k, v, xx, yy0) => {
-        font(doc, 8.3, 'bold', C.ink); doc.text(k, xx, yy0);
-        font(doc, 8.3, 'normal', C.ink2); doc.text(doc.splitTextToSize(String(v || 'Not available'), (cw - 20) / 2 - 1).slice(0, 2), xx, yy0 + 4);
-      };
-      // A 26-character Bosch serial does not fit a half-width column. Give it
-      // the full card width and a slightly smaller value font so it stays on
-      // one clean line instead of breaking mid-segment.
-      const kvFull = (k, v, yy0) => {
-        font(doc, 8.3, 'bold', C.ink); doc.text(k, c1, yy0);
-        font(doc, 7.6, 'normal', C.ink2); doc.text(String(v || 'Not available'), c1 + 24, yy0);
-      };
-      const r1y = comps.length > 4 ? yy + 28 : yy + 31;
-      const r2y = comps.length > 4 ? yy + 35 : yy + 39;
-      const r3y = comps.length > 4 ? yy + 41 : yy + 47;
-      if (c.note) { font(doc, 8.3, 'normal', C.ink2); doc.text(doc.splitTextToSize(c.note, cw - 20).slice(0, 3), c1, r1y); return; }
-      kvFull('Serial number', A(c.serial), r1y);
-      kv('Software version', c.sw, c2, r2y);
-      kv('Product code', c.code, c1, r2y);
-      kvFull('Part number', fmtPart(c.part), r3y);
-    });
-    y += Math.ceil(comps.length / 2) * (ch + GAP) + 1;
-    {
-      const missingExtras = d.comps.filter((c) => !c.core && !c.present);
-      font(doc, 7.3, 'normal', C.ink3);
-      const mini = d.comps.find((c) => c.key === 'MiniRemote');
-      // Only mention the optional Mini Remote when the strict BRC3300 detection
-      // found it. Otherwise the PDF has no Remote placeholder or note at all.
-      const note = 'Control unit: System Controller, LED Remote, Purion 200 or Kiox 400C depending on the bike.'
-        + (mini && mini.present ? ' A Mini Remote (BRC3300) is paired in addition (paired accessory detected).' : '')
-        + (missingExtras.length ? ` Not installed: ${missingExtras.map((c) => c.type).join(', ')}.` : '');
-      const sl = doc.splitTextToSize(note, CW); doc.text(sl, M, y + 2.5); y += sl.length * 3.3 + 8;
-    }
-    {
-      const items = [
-        ['Battery state of charge', d.soc != null ? `${d.soc} %` : null, 'soc'],
-        ['Battery voltage', d.voltage != null ? `${NF1.format(d.voltage)} V` : null, 'volt'],
-        ['Full charge cycles', d.cycles != null ? NF1.format(d.cycles) : null, 'cyc'],
-        ['Total energy delivered', d.deliveredWh != null ? `${NF1.format(d.deliveredWh / 1000)} kWh (lifetime)` : null, 'kwh'],
-        ['Minimum battery temperature', d.tMin != null ? `${NF1.format(d.tMin)} °C (lifetime)` : null, 'cold'],
-        ['Maximum battery temperature', d.tMax != null ? `${NF1.format(d.tMax)} °C (lifetime)` : null, 'hot'],
-        ['Battery state of health', d.soh != null ? `${d.soh} %` : null, 'soh'],
-        ['Remaining energy', d.remainingWh != null ? `${NF0.format(d.remainingWh)} Wh` : null, 'remaining'],
-      ];
-      if (d.battery2) {
-        items.push(['Battery 2 state of charge', d.battery2.soc != null ? `${d.battery2.soc} %` : null, 'soc']);
-        items.push(['Battery 2 state of health', d.battery2.soh != null ? `${d.battery2.soh} %` : null, 'soh']);
+      for (const ln of titleLines) {
+        ensure(10, continued);
+        font(doc, 10, 'bold', C.teal); doc.text(ln, M + (component ? 23 : 0), y);
+        y += 4.5;
       }
-      const w = (CW - GAP) / 2; const bh = 14.2;
-      const needed = 8 + Math.ceil(items.length / 2) * (bh + GAP);
-      if (y + needed > PAGE_H - 22) { newPage(); y = 46; }
-      y = h1('Battery information', y);
-      items.forEach((it, i) => {
-        const x = M + (i % 2) * (w + GAP); const yy = y + Math.floor(i / 2) * (bh + GAP);
-        card(x, yy, w, bh);
-        battIcon(x + 5, yy + 3.2, it[2]);
-        font(doc, 8.6, 'bold', C.ink); doc.text(it[0], x + 15, yy + 6.2);
-        font(doc, 8.6, 'normal', C.ink2); doc.text(String(it[1] == null ? 'Not available' : it[1]), x + 15, yy + 11);
+      stroke(doc, C.slate); doc.setLineWidth(0.25);
+      doc.line(M + inset, y - 2.6, right, y - 2.6); y += 2.5;
+      layout.forEach((row, i) => {
+        const lines = Math.max(1, ...row.map(col => col.length));
+        if (heights[i] < 210 && y + heights[i] > bottom) newPage(continued);
+        for (let j = 0; j < lines; j++) {
+          ensure(4.1, continued);
+          let x = M + inset;
+          row.forEach((cell, k) => {
+            font(doc, 9, k % 2 ? 'bold' : 'normal', k % 2 ? C.slate : C.ink2);
+            if (cell[j]) doc.text(cell[j], x, y);
+            x += widths[k];
+          });
+          y += 4.1;
+        }
+        y += 1.5;
       });
+      y += 5;
     }
-
-    // Every battery metric gets its own glyph from the shared vector set.
-    function battIcon(x, y0, kind) {
-      if (!drawBatteryGlyph(doc, kind, x, y0, C.ink)) {
-        // Unknown kind: keep a plain cell outline so the tile is never empty.
-        stroke(doc, C.ink); glyphLine(doc, 0.5);
-        doc.roundedRect(x + 1.2, y0 + 1.6, 5.6, 7.8, 0.8, 0.8, 'S');
-        doc.roundedRect(x + 3.1, y0 + 0.8, 1.8, 0.8, 0.2, 0.2, 'S');
-        glyphLineReset(doc);
-      }
-    }
-    function drawIcon(key, x, y0, col) {
-      stroke(doc, col); glyphLine(doc, 0.5);
-      if (key === 'RemoteControl') { doc.roundedRect(x + 1.5, y0, 6, 10, 1.2, 1.2, 'S'); doc.line(x + 4.5, y0 + 2, x + 4.5, y0 + 4.4); doc.line(x + 3.3, y0 + 3.2, x + 5.7, y0 + 3.2); doc.line(x + 3.3, y0 + 7.6, x + 5.7, y0 + 7.6); }
-      else if (key === 'DriveUnit') { doc.ellipse(x + 4.5, y0 + 5, 4.5, 3.4, 'S'); doc.circle(x + 5.4, y0 + 5, 1.5, 'S'); }
-      else if (key === 'Battery' || key === 'Battery2') { doc.roundedRect(x + 2, y0 + 1, 5, 9.5, 0.8, 0.8, 'S'); doc.line(x + 3.3, y0, x + 5.7, y0); doc.line(x + 3.2, y0 + 4, x + 5.8, y0 + 4); doc.line(x + 3.2, y0 + 6.5, x + 5.8, y0 + 6.5); }
-      else { doc.roundedRect(x + 1, y0, 8, 10.5, 0.8, 0.8, 'S'); doc.rect(x + 2.6, y0 + 1.8, 4.8, 6, 'S'); }
-      glyphLineReset(doc);
+    function bike(x, y, w) {
+      const scale = w / GEO.width;
+      const point = ([px, py]) => [x + px * scale, y + py * scale];
+      doc.setLineCap('round');
+      GEO.draw((a, b, ink, width) => {
+        stroke(doc, C[ink]);
+        doc.setLineWidth(width * scale);
+        doc.line(...point(a), ...point(b));
+      }, (center, radius, ink, width) => {
+        if (width) {
+          stroke(doc, C[ink]);
+          doc.setLineWidth(width * scale);
+        } else fill(doc, C[ink]);
+        doc.circle(...point(center), radius * scale, width ? 'S' : 'F');
+      });
+      doc.setLineCap('butt');
     }
 
     // The component photo for a component: the embedded base64 map when the
@@ -730,174 +489,281 @@
       }
     }
 
-    // ============================================================ page 4 – configuration
-    newPage();
-    y = h1('Configuration', 44);
-    const colW = (CW - GAP) / 2;
-    function kvBlock(groups) {
-      let yy = 7.5;
-      const lines = [];
-      groups.forEach((g) => {
-        lines.push({ head: g[0], y: yy }); yy += 6.4;
-        g[1].forEach(([k, v]) => {
-          font(doc, 8.6, 'normal');
-          const kl = doc.splitTextToSize(k + ':', colW * 0.52);
-          font(doc, 8.6, 'bold');
-          const vl = doc.splitTextToSize(String(v == null || v === '' ? dash : v), colW * 0.4);
-          lines.push({ k: kl, v: vl, y: yy });
-          yy += Math.max(kl.length, vl.length) * 4.2 + 0.9;
-        });
-        yy += 2.4;
-      });
-      return { lines, h: yy };
+    const translated = value => value && typeof value === 'string'
+      ? (window.Bes3Locale?.t(value, de ? 'de' : 'en') || value) : value;
+    const service = d.service || {};
+    const reminder = service.readState === 'failed' ? t('Read failed', 'Lesen fehlgeschlagen')
+      : service.readState === 'missing' || service.set == null ? t('Not read', 'Nicht ausgelesen')
+      : service.set ? [
+      service.timestamp ? date(service.timestamp * 1000) : '',
+      service.odometer ? metric(service.odometer, 'km', 0, 1000) : '',
+    ].filter(Boolean).join(' / ') : t('Not set', 'Nicht eingestellt');
+    const findings = d.issuesTruncated && !issues.length ? t('Incomplete', 'Unvollständig')
+      : !d.issuesScanned ? t('Not checked', 'Nicht geprüft')
+      : issues.length || d.issuesTruncated ? String(issues.length) + (d.issuesTruncated ? '+' : '') + t(' stored', ' gespeichert')
+        : t('No faults stored', 'Kein Eintrag');
+    newPage(title);
+    font(doc, 11, 'normal', C.ink2);
+    doc.text(t('Odometer', 'Kilometerstand') + '   ' + metric(d.odoKm, 'km'), M, 42);
+    bike(right - 47, 20, 47);
+    y = 52;
+    block(t('Overview', 'Übersicht'), [
+      [t('Fault memory', 'Fehlerspeicher'), findings, t('Service interval', 'Serviceintervall'),
+        service.dueAtRead ? reminder + ' · ' + t('Service due', 'Wartung fällig') : reminder],
+      [t('Battery charge', 'Ladestand'), metric(d.soc, '%'), t('Battery health', 'Akkuzustand'), metric(d.soh, '%')],
+      ...(d.battery2 ? [[t('Battery 2 charge', 'Ladestand Akku 2'), metric(d.battery2.soc, '%'),
+        t('Battery 2 health', 'Zustand Akku 2'), metric(d.battery2.soh, '%')]] : []),
+      [t('Distance with motor', 'Motorstrecke'), metric(d.odoMotorKm, 'km'), t('eBike Lock engaged', 'eBike Lock aktiv'), yesNo(d.locked)],
+    ]);
+    block(t('eBike information', 'eBike-Informationen'), [
+      [t('Brand', 'Marke'), d.brand, t('Product line', 'Produktlinie'), d.line],
+      [t('Category', 'Kategorie'), translated(d.category), t('Motor assist limit', 'Unterstützungsgrenze'), metric(d.legal, 'km/h')],
+      ...(opts.anonymize ? [] : [
+        [t('Bike model ID', 'Modell-ID'), d.modelId, 'eBike ID', d.oemBikeId],
+        ['Bosch System ID', d.bikeId, t('Battery key number', 'Schlüsselnummer'), d.keyLock],
+      ]),
+    ]);
+    const refText = opts.anonymize ? 'Redacted' : (opts.ref || dash);
+    const noteText = opts.anonymize ? 'Redacted' : (opts.notes || '');
+    font(doc, 9);
+    const notes = doc.splitTextToSize(noteText, CW);
+    const logo = !opts.anonymize && opts.logo;
+    ensure(logo ? 36 : 18, title);
+    section(t('Workshop information', 'Werkstattangaben'));
+    if (opts.anonymize) {
+      paragraph([t('Customer reference and notes withheld', 'Kundenreferenz und Notizen ausgeblendet')], title);
+    } else {
+      if (logo && logo.ratio > 0) {
+        const height = Math.min(11, 42 / logo.ratio);
+        doc.addImage(logo.data, 'PNG', M, y - 2, height * logo.ratio, height);
+        y += height + 3;
+      }
+      if (opts.shop) paragraph(wrap(opts.shop, CW, true), title, true);
+      if (opts.ref) paragraph(wrap(t('Customer reference', 'Kundenreferenz') + ' · ' + refText, CW, true), title, true);
+      if (opts.bikeRef) paragraph(wrap(t('Bicycle reference', 'Fahrradreferenz') + ' · ' + opts.bikeRef, CW), title);
+      if (noteText) paragraph(notes, title);
+      if (opts.advice) {
+        y += 3;
+        ensure(14, title);
+        section(t('Service recommendations', 'Serviceempfehlungen'));
+        font(doc, 9);
+        paragraph(doc.splitTextToSize(opts.advice, CW), title);
+      }
     }
-    const yesNo = (v) => (v == null ? null : v ? 'Yes' : 'No');
-    const left = [
-      ['Speed', [['Speed class', d.speedClass], ['Max. assisted speed', d.legal != null ? `${NF1.format(d.legal)} km/h` : null], ['Assistance cut-off speed', d.maxAssist != null ? `${NF1.format(d.maxAssist)} km/h` : null]]],
-      ['General settings', [['System language', d.language], ['Units', d.units], ['Date/time', d.time ? `${H.fmtDateTime(new Date(d.time * 1000))}${d.tz ? ` (${d.tz})` : ''}` : null], ['Start mode', d.startMode]]],
-      ['Security', [['Battery key lock number', A(d.keyLock)], ['eBike Lock feature enabled', yesNo(d.lockFeature)], ['eBike Lock engaged', yesNo(d.locked)], ['Tuning detected', d.tuning ? yesNo(d.tuning.flag) : null],
-        ['System ID drive unit / control unit', d.duId && d.rcId ? (d.idConflict ? 'Mismatch' : 'Matching') : null]]],
-    ];
-    const right = [
-      ['Bike light', [['Light configuration', d.light.config != null ? (d.light.config ? H.lightConfigLabel(d.light.config) : 'Not set') : null], ['Light installed', yesNo(d.light.available)], ['Light power rating', d.light.powerW != null ? `${NF1.format(d.light.powerW)} W` : null], ['Light at time of reading', d.light.on == null ? null : d.light.on ? 'On' : 'Off']]],
-      ['Walk assist', [['Walk assist enabled', d.walk ? yesNo(d.walk.enabled) : null], ['Walk assist speed', d.walk && d.walk.speed ? `${NF1.format(d.walk.speed)} km/h` : null]]],
-      ['Drivetrain', [['Gearing system', d.gearing ? `${d.gearing}${d.eShift ? ' (eShift)' : ''}` : null], ['Max. gear ratio', d.gearRatio != null ? NF2.format(d.gearRatio) : null]]],
-      ['Wheels', [['Rear wheel circumference', d.wheelOem != null ? `${NF0.format(d.wheelOem)} mm` : null], ['Rear wheel circumference (user)', d.wheelUser != null ? `${NF0.format(d.wheelUser)} mm` : null]]],
-    ];
-    const L = kvBlock(left); const R = kvBlock(right);
-    const bh = Math.max(L.h, R.h) + 1;
-    card(M, y, colW, bh); card(M + colW + GAP, y, colW, bh);
-    [[L, M], [R, M + colW + GAP]].forEach(([B, x]) => {
-      B.lines.forEach((ln) => {
-        if (ln.head) { font(doc, 11, 'bold', C.ink); doc.text(ln.head, x + 4, y + ln.y); return; }
-        font(doc, 8.6, 'normal', C.ink); doc.text(ln.k, x + 4, y + ln.y);
-        font(doc, 8.6, 'bold', C.ink); doc.text(ln.v, x + colW - 4, y + ln.y, { align: 'right' });
-      });
-    });
-    y += bh + 10;
-
-    y = h1('Assistance modes', y);
-    const rows = d.modes.filter((m) => m.udam);
-    const tH = 11 + Math.max(1, rows.length) * 4.6 + 4;
-    card(M, y, CW, tH);
-    const cx = [M + 4, M + 57, M + 74, M + 96, M + 117, M + 134, M + 154, PAGE_W - M - 4];
-    font(doc, 8.6, 'normal', C.ink);
-    doc.text('Name', cx[0], y + 6.5);
-    ['Max. torque', 'Assist', 'Max. speed', 'Dynamics', 'Power', 'Traction', 'Tensioner'].forEach((t, i) => { font(doc, 7, 'normal', C.ink2); doc.text(t, cx[i + 1], y + 6.5, { align: 'right' }); });
-    rows.forEach((m, i) => {
-      const yy = y + 12.5 + i * 4.6;
-      const u = m.udam;
-      // The mode colour, the same one the on-screen charts use, so a printed
-      // report can be matched with the dashboard.
-      const modeCol = hexToRgb(m.color);
-      fill(doc, modeCol); doc.roundedRect(cx[0], yy - 2.7, 2.7, 2.7, 0.6, 0.6, 'F');
-      font(doc, 8.6, 'bold', C.ink); doc.text(doc.splitTextToSize(String(m.name), 29)[0] || '', cx[0] + 4.4, yy);
-      [u.maximumMotorTorque != null ? `${u.maximumMotorTorque} Nm` : '–', u.assistLevel != null ? `${u.assistLevel} %` : '–',
-        u.maximumBikeSpeed != null ? `${NF0.format(u.maximumBikeSpeed / 100)} km/h` : '–', u.accelerationResponse != null ? `${u.accelerationResponse} %` : '–',
-        u.maximumMotorPower != null ? `${u.maximumMotorPower} W` : '–',
-        Number.isInteger(u.tractionControl) ? String(u.tractionControl) : '-',
-        typeof u.driveTrainTensioner === 'boolean' ? (u.driveTrainTensioner ? 'On' : 'Off') : '-'
-      ].forEach((v, k) => doc.text(v, cx[k + 1], yy, { align: 'right' }));
-    });
-    if (!rows.length) { font(doc, 8.6, 'normal', C.ink3); doc.text('No mode values read', cx[0], y + 12.5); }
-    y += tH;
-    card(M, y + 1.2, CW, 8);
-    font(doc, 7, 'normal', C.ink2);
-    doc.text('Max. torque = maximum motor torque (Nm) · Assist = assistance level · Max. speed = maximum assisted speed · Dynamics · Power = max. motor power', M + 4, y + 6.2);
-
-    // ============================================================ page 5 – software versions
-    newPage();
-    font(doc, 24, 'normal', C.ink); doc.text('Software versions', M, 50);
-    font(doc, 8.6, 'normal', C.ink); doc.text('Read on (odometer): ', M, 56);
-    font(doc, 8.6, 'bold', C.ink);
-    doc.text(`${H.fmtDate(Math.floor(new Date(d.readAt).getTime() / 1000))}${d.odoKm != null ? ` (${NF0.format(d.odoKm)} km)` : ''}`, M + doc.getTextWidth('Read on (odometer): ') + 1, 56);
-    y = 68;
-    function section(title, y0) {
-      font(doc, 8.6, 'bold', C.ink); doc.text(title, M + 1, y0);
-      stroke(doc, C.ink3); doc.setLineWidth(0.25); doc.line(M, y0 + 2.6, PAGE_W - M, y0 + 2.6);
-      return y0 + 8;
-    }
-    y = section('eBike information', y);
-    [['eBike ID:', A(d.oemBikeId)], ['Brand:', d.brand], ['Bosch System ID:', A(d.bikeId)]].forEach(([k, v]) => {
-      font(doc, 8.6, 'normal', C.ink); doc.text(k, M + 1, y); doc.text(String(v || '–'), M + 64, y); y += 4.6;
-    });
     y += 6;
-    const pdfImg = (c) => componentPhoto(c);
-    d.comps.filter((c) => c.present && (c.sw || c.part || c.serial || c.code)).forEach((c) => {
-      if (y > PAGE_H - 52) { newPage(); y = 46; }
-      const img = pdfImg(c);
-      let ty = y + 10.5;
-      let hasThumb = false;
-      if (img) {
-        const [iw, ih] = img.size; const sc = Math.min(18 / iw, 14 / ih);
-        try { doc.addImage(img.data, 'JPEG', M + 1, y, iw * sc, ih * sc); ty = y + Math.max(10.5, ih * sc - 1); hasThumb = true; } catch (_) { /* fall back to the vector glyph */ }
+    const resultsTitle = t('Diagnostic results', 'Diagnoseergebnisse');
+    ensure(issues.length ? 39 : 15, resultsTitle);
+    section(t('Fault memory', 'Fehlerspeicher') + '   /   ' + findings);
+    if (!issues.length) paragraph([!d.issuesScanned || d.issuesTruncated
+      ? t('No complete fault check available.', 'Keine vollständige Fehlerprüfung verfügbar.')
+      : t('No stored faults at the time of this readout.', 'Zum Zeitpunkt der Auslesung waren keine Fehler gespeichert.')], resultsTitle);
+    for (const item of issues) {
+      ensure(28, resultsTitle);
+      const code = item.code || item.issueId;
+      const label = componentName(item.component, item.componentDe);
+      const severity = translated(item.severityDe || item.severity);
+      paragraph(wrap([code, label, severity].filter(Boolean).join('   /   '), CW, true), resultsTitle, true);
+      const meta = [
+        item.timestamp ? date(item.timestamp * 1000, true) : '',
+        item.activationCount != null ? t('Occurrences ', 'Häufigkeit ') + item.activationCount : '',
+      ].filter(Boolean);
+      if (meta.length) paragraph(wrap(meta.join('   /   '), CW), resultsTitle);
+      for (const text of [item.title, item.description, item.measures].filter(Boolean)) {
+        paragraph(wrap(translated(text), CW), resultsTitle);
       }
-      if (!hasThumb && hasComponentGlyph(c.key)) {
-        try { hasThumb = drawComponentGlyph(doc, c.key, M + 1, y); } catch (_) { hasThumb = false; }
-      }
-      font(doc, 8.6, 'bold', C.ink); doc.text(`${c.type} ${c.name || ''}`.trim(), M + (hasThumb ? 23 : 1), ty);
-      stroke(doc, C.ink3); doc.setLineWidth(0.25); doc.line(M, ty + 2.2, PAGE_W - M, ty + 2.2);
-      let yy = ty + 6.8;
-      const row = (k1, v1, k2, v2) => {
-        font(doc, 8.4, 'normal', C.ink);
-        doc.text(k1, M + 1, yy); doc.text(String(v1 || '–'), M + 64, yy);
-        if (k2) { doc.text(k2, M + 106, yy); doc.text(doc.splitTextToSize(String(v2 || '–'), 42), M + 138, yy); }
-        yy += 4.4;
-      };
-      row('Software version', c.sw, 'Product code:', c.code);
-      row('Hardware version', c.hw, 'Serial number:', A(c.serial));
-      row('Part number', fmtPart(c.part));
-      y = yy + 5.5;
-    });
-    const apps = d.modes.filter((m) => m.configId && m.configId !== '0');
-    if (apps.length) {
-      if (y > PAGE_H - 50) { newPage(); y = 46; }
-      y = section('Assistance modes', y);
-      font(doc, 8.6, 'normal', C.ink); doc.text('Display name', M + 1, y); doc.text('Application number', M + 64, y); y += 5;
-      apps.forEach((m) => {
-        if (y > PAGE_H - 26) { newPage(); y = 46; }
-        const modeCol = hexToRgb(m.color);
-        fill(doc, modeCol); doc.roundedRect(M + 1, y - 2.7, 2.7, 2.7, 0.6, 0.6, 'F');
-        font(doc, 8.6, 'bold', C.ink); doc.text(String(m.name), M + 5.4, y); doc.text(String(m.configId), M + 64, y); y += 4.6;
-      });
+      y += 4;
     }
 
-    // ============================================================ optional – diagnostic results
-    if (issues.length) {
-      newPage();
-      y = h1('Diagnostic results', 46);
-      font(doc, 8.3, 'normal', C.ink2);
-      doc.text('Error codes as shown in the Bosch apps. Detailed guidance is available in the Bosch eBike Help Center for each code.', M, y + 1);
-      y += 7;
-      const sevRgb = (sv) => (sv === 'CRITICAL_ERROR' || sv === 'ERROR' ? C.bad : sv === 'WARNING' ? C.warn : C.ink3);
-      issues.forEach((it) => {
-        const tw = CW - 10;
-        font(doc, 8.4, 'normal', C.ink2);
-        const desc = it.description ? doc.splitTextToSize(it.description, tw) : [];
-        const meas = it.measures ? doc.splitTextToSize('What to do: ' + it.measures.replace(/\n+/g, ' '), tw) : [];
-        const none = !it.title && !desc.length && !meas.length ? doc.splitTextToSize('No description bundled. See the Bosch eBike Help Center page for this code.', tw) : [];
-        const h = 15 + (it.title ? 6 : 0) + (desc.length + meas.length + none.length) * 3.9 + 8;
-        if (y + h > PAGE_H - 26) { newPage(); y = h1('Diagnostic results (continued)', 46); }
-        card(M, y, CW, h);
-        badge(M + 6, y + 6, it.severity === 'WARNING' || !it.severity ? 'warn' : 'bad');
-        let yy = y + 7.2;
-        const codeTxt = String(it.code || it.issueId);
-        font(doc, 12, 'bold', C.ink); doc.text(codeTxt, M + 11, yy);
-        let x2 = M + 11 + doc.getTextWidth(codeTxt) + 5;
-        font(doc, 8.6, 'bold', C.ink); doc.text(String(it.componentDe || it.component), x2, yy);
-        x2 += doc.getTextWidth(String(it.componentDe || it.component)) + 4;
-        if (it.severityDe) { font(doc, 8.6, 'bold', sevRgb(it.severity)); doc.text(it.severityDe, x2, yy); }
-        font(doc, 8, 'normal', C.ink2);
-        doc.text(`${it.timestamp ? 'last ' + H.fmtDateTime(new Date(it.timestamp * 1000)) : ''}${it.activationCount != null ? ` · occurred ${it.activationCount}x` : ''}`, PAGE_W - M - 5, yy, { align: 'right' });
-        yy += 7;
-        if (it.title) { font(doc, 9.6, 'bold', C.ink); doc.text(doc.splitTextToSize(it.title, tw)[0], M + 5, yy); yy += 6; }
-        font(doc, 8.4, 'normal', C.ink2);
-        [...desc, ...meas, ...none].forEach((ln) => { doc.text(ln, M + 5, yy); yy += 3.9; });
-        yy += 2.5;
-        if (it.helpUrl) { font(doc, 7.8, 'normal', C.link); doc.textWithLink(it.helpUrl.replace('https://', ''), M + 5, yy, { url: it.helpUrl }); }
-        y += h + 4;
-      });
+    const usage = t('eBike statistics', 'eBike-Statistik');
+    newPage(usage);
+    block(t('Operating hours', 'Betriebsstunden'), [
+      [t('Total operating time', 'Betriebszeit gesamt'), metric(d.powerOnH, 'h'), t('With motor support', 'Mit Unterstützung'), metric(d.supportH, 'h')],
+    ]);
+    const cadenceRpm = finiteNumber(d.cadence);
+    if (cadenceRpm != null && cadenceRpm >= 0) {
+      ensure(19, usage);
+      font(doc, 9, 'normal', C.ink2);
+      doc.text(t('Average rider cadence', 'Durchschnittliche Trittfrequenz'), M, y);
+      font(doc, 9, 'bold', C.ink);
+      doc.text(metric(cadenceRpm, t('rpm', 'U/min')), right, y, { align: 'right' });
+      fill(doc, CADENCE_COLORS.track); doc.rect(M, y + 3, CW, 2.5, 'F');
+      fill(doc, CADENCE_COLORS.fill); doc.rect(M, y + 3, CW * cadenceFill(cadenceRpm) / 100, 2.5, 'F');
+      font(doc, 8, 'normal', C.ink3);
+      doc.text(t('0 rpm', '0 U/min'), M, y + 10);
+      doc.text(t('120 rpm', '120 U/min'), right, y + 10, { align: 'right' });
+      y += 20;
     }
+
+    // Use the same mode colours and thresholds as the readout. A missing
+    // counter never contributes a fictitious zero to the efficiency calculation.
+    const tracked = modes.filter(m => Number.isFinite(m.distance) || Number.isFinite(m.energy));
+    const otherD = otherShare(d.odoKm == null ? null : d.odoKm * 1000, tracked.map(m => m.distance), 50);
+    const otherE = otherShare(d.totalEnergyWh, tracked.map(m => m.energy), 5);
+    const otherEff = otherEfficiency(otherD, otherE);
+    const effModes = tracked.filter(m => m.distance > 0 && Number.isFinite(m.energy));
+    if (otherEff.visible) effModes.push({ name: 'Other', color: OTHER_COLOR, other: true, distance: otherD.value, energy: otherE.value });
+    const sum = (list, key) => list.reduce((total, m) => total + m[key], 0);
+    function segBar(en, german, key, list) {
+      const available = list.filter(m => Number.isFinite(m[key]) && m[key] >= 0);
+      if (!available.length) return;
+      const total = sum(available, key);
+      const average = list === effModes;
+      const totalDistance = average ? sum(available, 'distance') : 0;
+      const label = t(en, german);
+      const format = (n, distance) => average ? metric(n / (distance / 1000), 'Wh/km', 2)
+        : key === 'energy' ? metric(n, 'kWh', 2, 1000) : metric(n, 'km', 1, 1000);
+      ensure(23 + Math.ceil(available.length / 4) * 6, usage);
+      font(doc, 10, 'bold', C.teal); doc.text(label, M, y);
+      doc.text(format(total, totalDistance), right, y, { align: 'right' });
+      y += 3;
+      // Rates cannot be added. Use a rule instead of a stacked bar for Wh/km.
+      if (average) {
+        rule(y); y += 6;
+      } else {
+        fill(doc, C.line); doc.rect(M, y, CW, 3.5, 'F');
+        let x = M;
+        for (const m of available) {
+          const w = total > 0 ? CW * m[key] / total : 0;
+          if (w) { fill(doc, hexToRgb(m.color)); doc.rect(x, y, w, 3.5, 'F'); }
+          x += w;
+        }
+        y += 9;
+      }
+      available.forEach((m, i) => {
+        if (i && i % 4 === 0) { y += 6; ensure(6, usage); }
+        const left = M + (i % 4) * CW / 4;
+        fill(doc, hexToRgb(m.color)); doc.roundedRect(left, y - 2.5, 2.7, 2.7, 0.5, 0.5, 'F');
+        const name = m.other ? t('Other', 'Sonstige') : m.name;
+        font(doc, 8, 'bold', C.slate); doc.text(doc.splitTextToSize(display(name), 18)[0], left + 4, y);
+        font(doc, 8, 'normal', C.ink2); doc.text(format(m[key], m.distance), left + CW / 4 - 2, y, { align: 'right' });
+      });
+      y += 12;
+    }
+    segBar('Distance ridden', 'Gefahrene Strecke', 'distance', withOtherSegment(tracked, otherD, 'distance'));
+    segBar('Energy consumption', 'Energieverbrauch', 'energy', withOtherSegment(tracked, otherE, 'energy'));
+    segBar('Average energy consumption', 'Durchschnittlicher Energieverbrauch', 'energy', effModes);
+    if (otherD.visible || otherE.visible) {
+      paragraph(wrap(t('Other · ' + OTHER_NOTE, 'Sonstige · Differenz zwischen Gesamtwert und den erfassten Unterstützungsmodi.'), CW), usage);
+      y += 4;
+    }
+    newPage(componentTitle);
+    const fitted = components.filter(c => c.present);
+    for (const c of fitted) {
+      const name = componentName(c.key, c.type);
+      block(name + (c.name && c.name !== name ? '   ' + translated(c.name) : ''), [
+        [t('Software version', 'Softwareversion'), c.sw, t('Product code', 'Produktcode'), c.code],
+        [t('Hardware version', 'Hardwareversion'), c.hw, t('Serial number', 'Seriennummer'), identifier(c.serial)],
+        [t('Part number', 'Teilenummer'), fmtPart(c.part)],
+      ], c);
+    }
+    const mini = fitted.find(c => c.key === 'MiniRemote');
+    const accessory = mini && mini.present ? ' A Mini Remote (BRC3300) is paired in addition.' : '';
+    if (accessory) paragraph([t(accessory.trim(), 'Eine Mini Remote (BRC3300) ist gekoppelt.')], componentTitle);
+    const missing = components.filter(c => c.core && !c.present && c.key !== 'MiniRemote');
+    if (missing.length) {
+      paragraph(wrap(t('Not detected', 'Nicht erkannt') + ' · ' + missing.map(c => componentName(c.key, c.type)).join(', '), CW), componentTitle);
+    }
+
+    const packs = d.battery2 ? [d, d.battery2] : [d];
+    packs.forEach((pack, i) => {
+      const rows = [
+        [t('State of charge', 'Ladestand'), metric(pack.soc, '%'), t('Battery health', 'Akkuzustand'), metric(pack.soh, '%')],
+        [t('Full charge cycles', 'Vollladezyklen'), metric(pack.cycles), t('Remaining energy', 'Restenergie'), metric(pack.remainingWh, 'Wh')],
+      ];
+      if (i === 0) rows.push(
+        [t('Cell voltage', 'Zellspannung'), metric(pack.voltage, 'V', 2),
+          t('Energy delivered', 'Abgegebene Energie'), metric(pack.deliveredWh, 'kWh', 1, 1000)],
+        [t('Min. temperature', 'Min. Temperatur'), metric(pack.tMin, '°C'), t('Max. temperature', 'Max. Temperatur'), metric(pack.tMax, '°C')],
+      );
+      if (pack.cyclesOnBike != null || pack.cyclesOffBike != null) rows.push(
+        [t('Cycles on bike', 'Zyklen am Rad'), metric(pack.cyclesOnBike), t('Cycles off bike', 'Zyklen extern'), metric(pack.cyclesOffBike)]);
+      if (pack.deepDischarges != null || pack.thermalSeconds != null) rows.push(
+        [t('Deep discharges', 'Tiefentladungen'), metric(pack.deepDischarges), t('Thermal protection', 'Temperaturschutz'), metric(pack.thermalSeconds, 's')]);
+      if (pack.charging != null || pack.lightReserve != null) rows.push(
+        [t('Charging', 'Ladevorgang aktiv'), yesNo(pack.charging), t('Light reserve reached', 'Lichtreserve erreicht'), yesNo(pack.lightReserve)]);
+      block(t('Battery', 'Akku') + (packs.length > 1 ? ' ' + (i + 1) : ''), rows);
+    });
+    const config = t('Configuration', 'Konfiguration');
+    newPage(config);
+    const light = d.light || {};
+    const startup = [
+      t('Not set', 'Nicht eingestellt'), t('Always on (DRL)', 'Immer an (Tagfahrlicht)'),
+      t('Manual', 'Manuell'), t('Automatic', 'Automatisch'),
+    ][light.config] ?? light.config;
+    block(t('General settings', 'Allgemeine Einstellungen'), [
+      [t('Speed class', 'Geschwindigkeitsklasse'), translated(d.speedClass),
+        t('Assistance cut-off', 'Abschaltgrenze'), metric(d.maxAssist, 'km/h')],
+      [t('System language', 'Systemsprache'), translated(d.language), t('Units', 'Einheiten'), translated(d.units)],
+      [t('Date and time', 'Datum und Uhrzeit'), d.time ? date(d.time * 1000, true) : null,
+        t('Time zone', 'Zeitzone'), d.tz],
+      [t('Start mode', 'Startmodus'), translated(d.startMode), t('Gear system', 'Schaltung'), translated(d.gearing)],
+    ]);
+    block(t('Security', 'Sicherheit'), [
+      [t('Lock enabled', 'Sperre eingerichtet'), yesNo(d.lockFeature), t('Lock engaged', 'Sperre aktiv'), yesNo(d.locked)],
+      [t('Tuning detected', 'Tuning erkannt'), yesNo(d.tuning?.flag), t('System IDs', 'System-IDs'),
+        d.duId && d.rcId ? (d.idConflict ? t('Mismatch', 'Abweichung') : t('Matching', 'Identisch')) : null],
+    ]);
+    block(t('Lights and power', 'Licht und Stromversorgung'), [
+      [t('Light installed', 'Licht installiert'), yesNo(light.available), t('Startup', 'Einschaltverhalten'), startup],
+      [t('Light at readout', 'Licht beim Auslesen'), onOff(light.on), t('Light register', 'Lichtregister'), metric(light.powerW, 'W')],
+      [t('Low power port', 'Kleiner Stromanschluss'), onOff(d.ports?.low?.status === 'ok' ? d.ports.low.value : null),
+        t('High power port', 'Großer Stromanschluss'), onOff(d.ports?.high?.status === 'ok' ? d.ports.high.value : null)],
+    ]);
+    block(t('Drivetrain and wheels', 'Antrieb und Laufräder'), [
+      [t('Walk assist enabled', 'Schiebehilfe aktiv'), yesNo(d.walk?.enabled), t('Walk assist speed', 'Schiebehilfe'), metric(d.walk?.speed, 'km/h')],
+      [t('Rear wheel (factory)', 'Hinterradumfang (Werk)'), metric(d.wheelOem, 'mm', 0),
+        t('Rear wheel (user)', 'Hinterradumfang (Nutzer)'), metric(d.wheelUser, 'mm', 0)],
+      [t('Max. gear ratio', 'Max. Übersetzung'), metric(d.gearRatio, '', 2), 'eShift', yesNo(d.eShift)],
+    ]);
+
+    const heading = t('Support modes', 'Unterstützungsmodi');
+    const labels = de ? ['Anzeigename', 'Anwendung', 'Drehmoment', 'Assist.', 'Max. km/h', 'Dynamik', 'Leistung', 'Traktion', 'Spanner']
+      : ['Display name', 'Application', 'Torque', 'Assist', 'Max. km/h', 'Dynamics', 'Power', 'Traction', 'Tensioner'];
+    const starts = [0, 29, 59, 82, 98, 115, 134, 151, 167, CW];
+    function tableHead() {
+      ensure(23, config);
+      section(heading);
+      font(doc, 7, 'normal', C.ink2);
+      labels.forEach((v, i) => doc.text(v, M + starts[i], y));
+      y += 6;
+    }
+    tableHead();
+    for (const mode of modes) {
+      const u = mode.udam || {};
+      const cells = [
+        mode.name, mode.configId && String(mode.configId) !== '0' ? mode.configId : dash,
+        metric(u.maximumMotorTorque, 'Nm'), metric(u.assistLevel, '%'), metric(u.maximumBikeSpeed, '', 1, 100),
+        metric(u.accelerationResponse, '%'), metric(u.maximumMotorPower, 'W'), metric(u.tractionControl), onOff(u.driveTrainTensioner),
+      ].map((v, i) => wrap(v, starts[i + 1] - starts[i] - (i ? 1 : 5), true, 8));
+      const count = Math.max(...cells.map(c => c.length));
+      if (y + Math.min(count * 4 + 2, 195) > bottom) { newPage(config); tableHead(); }
+      fill(doc, hexToRgb(mode.color)); doc.roundedRect(M, y - 2.5, 2.7, 2.7, 0.6, 0.6, 'F');
+      for (let j = 0; j < count; j++) {
+        if (y + 4 > bottom) { newPage(config); tableHead(); }
+        font(doc, 8, 'bold', C.slate);
+        cells.forEach((cell, i) => { if (cell[j]) doc.text(cell[j], M + starts[i] + (i ? 0 : 4), y); });
+        y += 4;
+      }
+      y += 1.5;
+    }
+    if (!modes.length) paragraph([t('No mode values read', 'Keine Moduswerte ausgelesen')], config);
+    y += 5;
+    if (!opts.anonymize && opts.changes?.length) {
+      const changesTitle = t('Last write results', 'Letzte Schreibergebnisse');
+      newPage(changesTitle);
+      paragraph(wrap(t('Only verified steps matched the requested value on read-back.',
+        'Nur bei verifizierten Schritten entsprach der Rücklesewert dem angeforderten Wert.'), CW), changesTitle);
+      y += 5;
+      for (const row of opts.changes) {
+        block(translated(row.label), [
+          [t('Result', 'Ergebnis'), translated(row.status)],
+          [t('Before', 'Vorher'), translated(row.before)],
+          [t('Requested', 'Angefordert'), translated(row.requested)],
+          [t('Read-back', 'Rücklesewert'), translated(row.after)],
+        ]);
+      }
+    }
+    doc.putTotalPages('{bes3pages}');
     return doc;
   }
 

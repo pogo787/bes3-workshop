@@ -27,9 +27,9 @@ they are not pinned dependencies and may have advanced since.
 |---|---|---|---|
 | [`rweijnen/bosch-bes3-reader`](https://github.com/rweijnen/bosch-bes3-reader) | Protocol core, WebUSB transport, address registry, fault-memory RPCs, part images, and the Classic Reader | Code MIT; data CC BY 4.0 (`LICENSE-DATA`) | `cd9a5510ae1091c467d8d5a586a23723c17a9249` |
 | [`radiohound/bosch-smart-system-ble`](https://github.com/radiohound/bosch-smart-system-ble) | Smart System BLE/MCSP research, write-behavior and response-handling insights, and research informing verify-by-reread | Docs/data CC BY 4.0 (redundo.app); code MIT | `97def2bbbfae0d373e67d9cd3911c1dae35f4323` |
-| [`revlat/bes3-analyzer`](https://github.com/revlat/bes3-analyzer/tree/main) | CAN-bus datapoint analysis and cross-verification of light and service-interval addresses | MIT (Copyright 2025 revlat) | `46fd5c374934ab3f6bf4825c464f57afdda80746` |
+| [`revlat/bes3-analyzer`](https://github.com/revlat/bes3-analyzer/tree/main) | CAN-FD telemetry and signal analysis | MIT (Copyright 2025 revlat) | `46fd5c374934ab3f6bf4825c464f57afdda80746` |
 | [`bg443/BikeBridge`](https://codeberg.org/bg443/BikeBridge) | Bosch BES3 MCSP/BLE protocol research: segmentation reassembly, `MobileApp` (`0x40xx`) peer request handling, registration ordering, and assist-mode message schemas | GPL-3.0-or-later — **research reference only, no code copied** | source archive reviewed 2026-11-07 (the archive carries no commit metadata) |
-| [s3lfcod3r/SelfBike](https://github.com/s3lfcod3r/SelfBike) | Browser feature comparison | [Proprietary](https://github.com/s3lfcod3r/SelfBike/blob/main/LICENSE), research only | README and release notes reviewed 2026-12-12 |
+| [s3lfcod3r/SelfBike](https://github.com/s3lfcod3r/SelfBike) | Browser feature comparison and write audit | [Proprietary](https://github.com/s3lfcod3r/SelfBike/blob/main/LICENSE), research only | `b518cb4d17a4b799e3d6693eeae15452d8f91fac` (2026-12-13) |
 
 ## How each source relates to this repository
 
@@ -89,6 +89,11 @@ informed the BES3 browser feature review for Workshop 0.60.0 and 0.61.0. SelfBik
 Workshop uses independent implementations and its existing registry, protocol
 helpers and report engine. No SelfBike code, assets, translations, fault
 catalogs or device data were imported.
+
+The [write review](upstream-review.md) also compared the behaviour described by
+[SelfBike at the reviewed revision](https://github.com/s3lfcod3r/SelfBike/tree/b518cb4d17a4b799e3d6693eeae15452d8f91fac/lib)
+in `bike-writer.js`, `bike-reader.js`, `datapoints.js` and `messagebus.js`.
+This comparison establishes software differences only.
 
 The [BES3 reader registry](https://github.com/rweijnen/bosch-bes3-reader/blob/main/src/address-registry.json)
 identifies per-pack charging and light reserve flags as Boolean readings
