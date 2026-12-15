@@ -12,7 +12,8 @@
 //
 // Usage: node tools/build-address-registry.mjs
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { generatedFile } from './generated-file.mjs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -40,5 +41,4 @@ const body =
   '  window.Bes3AddressRegistry = { ADDRESS_REGISTRY };\n' +
   '}\n';
 
-writeFileSync(outPath, banner + '\n' + body);
-console.log(`Wrote ${outPath} (${registry.addresses.length} addresses, registryVersion ${registry._meta.registryVersion})`);
+generatedFile(outPath, banner + '\n' + body);

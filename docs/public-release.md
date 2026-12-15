@@ -18,12 +18,18 @@ from the public tree:
 - `web/data/part-images.json` — the source map for the bundled Bosch Flow app
   photographs; it is not loaded at runtime and its provenance is not established
   for redistribution.
-- Any additional unreferenced or unattributed files listed in
-  `tools/public-exclude.txt`.
+- Private development pages, host publication scripts and review tooling.
 
 ## Building and Verifying the Public Tree
 
-Run `tools/public-tree.mjs` with a new output directory outside the repository:
+Use `bash tools/gate.sh` for routine verification and CI. The private
+release rehearsal also checks the no-reply Git identity and restores
+executable bits from the source index. Only the maintainer publishes from
+a separate clone with public history. After publication check the parent,
+author, committer, file permissions and CI results.
+
+For an inspectable copy, start from a clean checkout and choose a new output
+directory outside the repository.
 
 ```bash
 work=$(mktemp -d)
@@ -41,13 +47,12 @@ the working repository:
 3. Reads `git ls-files -z` and copies every tracked file that does not match
    `tools/public-exclude.txt` into `--out`. A missing, redirected (symlink) or
    nonregular tracked input is refused rather than skipped or dereferenced.
-4. Verifies that none of the excluded paths exist in `--out`.
-5. Runs `node tools/check-all.mjs` and `node tools/check-workshop-light.mjs`
-   inside `--out`.
-6. Runs a privacy scan over all text files in `--out` (checking for private IPv4
-   ranges, local filesystem mount paths, internal hostnames, and non-noreply
-   personal email addresses outside `web/vendor/`).
-7. Exits non-zero on any check or privacy finding.
+4. Disables the local photo bundle in `web/workshop/local-assets.js` and
+   verifies that all mandatory exclusions are present and effective.
+5. Scans the output for private addresses, paths, hostnames and personal emails.
+6. Runs `node tools/check-all.mjs` and `node tools/check-workshop-light.mjs`
+   in the output directory. Tests specific to private features may skip.
+7. Stops on a failed check or privacy finding.
 
 ## Static hosting: cache revalidation
 

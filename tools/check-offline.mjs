@@ -25,7 +25,12 @@ const caches = {
     return installed.some((request) => request.url === url) ? url : null;
   },
 };
-vm.runInNewContext(load('sw.js'), { self, caches, URL, Request });
+const requests = [];
+async function fetch(request) {
+  requests.push(request);
+  return 'from network';
+}
+vm.runInNewContext(load('sw.js'), { self, caches, URL, Request, fetch });
 for (const name of ['install', 'activate']) {
   let task;
   events[name]({ waitUntil(work) { task = work; } });
@@ -49,3 +54,12 @@ for (const path of ['private.json', 'session.log', 'dev.html', 'index.html?extra
 }
 assert.equal(intercept('index.html', { method: 'POST' }), undefined);
 assert.equal(intercept('index.html', { headers: { Range: 'bytes=0-5' } }), undefined);
+
+assert.equal(requests.length, 0, 'cache hits and bypassed requests never trigger a worker fetch');
+installed = installed.filter(request => request.url !== scope + 'index.html');
+assert.equal(await intercept('./', { headers: { 'X-Demo': 'fixture' } }), 'from network');
+assert.equal(requests.length, 1);
+assert.equal(requests[0].url, scope, 'a cache miss preserves the original navigation URL');
+assert.equal(requests[0].headers.get('X-Demo'), 'fixture');
+assert.equal(await intercept('web/workshop/demo.js'), scope + 'web/workshop/demo.js');
+assert.equal(requests.length, 1, 'other assets remain available offline');

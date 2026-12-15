@@ -6,7 +6,7 @@
 // The generated document is committed so the full tier list can be reviewed
 // without running the code; run this script again when the registry changes.
 
-import fs from 'node:fs';
+import { generatedFile } from './generated-file.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -78,7 +78,7 @@ transmitted write is reported as \`unverified (cannot be read back)\` and
 
 for (const tier of ORDER) {
   const group = rows.filter((r) => r.tier === tier)
-    .sort((a, b) => (a.component + '.' + a.name).localeCompare(b.component + '.' + b.name));
+    .sort((a, b) => (a.component + '.' + a.name).localeCompare(b.component + '.' + b.name, 'en'));
   md += `\n## ${tier} (${group.length})\n\n${descriptions[tier]}\n\n`;
   md += '| Component | Register | Address | Kind | Writable | Readable | Label | Reason |\n';
   md += '| --- | --- | --- | --- | --- | --- | --- | --- |\n';
@@ -88,5 +88,4 @@ for (const tier of ORDER) {
 }
 
 const out = path.join(repo, 'docs', 'write-lab-tier-list.md');
-fs.writeFileSync(out, md, 'utf8');
-console.log('wrote ' + path.relative(repo, out) + ':', rows.length, 'entries', JSON.stringify(counts));
+generatedFile(out, md);

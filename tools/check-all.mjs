@@ -2,8 +2,8 @@
 // BES3 Workshop – repository quality gate.
 //
 // Dependency-free (Node built-ins only). No child processes, no network, no
-// writes. Every JavaScript file is parsed with vm.Script, which compiles the
-// source without executing any of it.
+// writes. Focused checks run project code with synthetic data. The syntax
+// pass uses vm.Script without executing the files it parses.
 //
 // Checks:
 //   a) syntax of every browser/CommonJS .js file under web/workshop, src and

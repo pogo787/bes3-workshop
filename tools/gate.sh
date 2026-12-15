@@ -7,10 +7,13 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 echo '==> Checking staged and unstaged changes'
 git diff --cached --check
 git diff --check
-if [[ -f tools/github-release.sh ]]; then
-  bash -n tools/github-release.sh
-  bash -n tools/gitlab-push.sh
-fi
+sh -n githooks/pre-commit
+for script in tools/*.sh; do bash -n "$script"; done
+for script in tools/*.mjs; do node --check "$script"; done
+echo '==> Checking generated files'
+for generator in address-registry address-docs write-lab-tier-list; do
+  node "tools/build-$generator.mjs" --check
+done
 
 echo '==> node tools/check-workshop-light.mjs'
 node tools/check-workshop-light.mjs

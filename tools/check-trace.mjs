@@ -24,6 +24,12 @@ const mixed = [
 assert.deepEqual({ ...analysis.metrics(mixed) }, {
   events: 4, operations: 2, problems: 2, timeouts: 1, replies: 2, median: 10, p95: 20,
 });
+// The slowest of twenty replies must not become the 95th percentile.
+const replies = Array.from({ length: 20 }, (_, i) =>
+  ({ category: 'read', result: 'ok', duration: 20 - i, op: i }));
+assert.equal(analysis.metrics(replies).p95, 19);
+assert.equal(analysis.metrics(replies).median, 10.5);
+assert.equal(replies[0].duration, 20, 'timing analysis preserves replay order');
 const catalog = [{ address: 42, component: 'Demo', name: 'SAMPLE_FLAG', kind: 'bool' }];
 assert.equal(analysis.registerList(catalog, 'flag demo')[0].address, '0x002a');
 assert.equal(analysis.registerList(catalog, '0x002A')[0].key, 'Demo.SAMPLE_FLAG');
@@ -41,7 +47,19 @@ const { entries } = view.parse(text);
 assert.equal(entries.filter(e => view.match(e, { op: write.id })).length, 4);
 assert.equal(entries.filter(e => view.match(e, { problem: true })).length, 2);
 assert.ok(view.match(entries[3], { category: 'verify', result: 'unchanged', text: '0x002a' }));
-for (const extra of [{ data: 'unexpected' }, { register: '<tag>' }, { op: -1 }]) {
+const selection = entries.filter(e => view.match(e, { op: write.id, problem: true }));
+const filtered = log.issueReport({ entries: selection, dropped: 3 });
+const replay = view.parse(JSON.stringify(filtered));
+assert.equal(replay.dropped, 3);
+assert.equal(replay.entries.length, 1);
+assert.equal(replay.entries[0].result, 'unchanged');
+assert.equal(replay.entries[0].op, write.id);
+assert.equal(replay.entries[0].duration, selection[0].duration);
+assert.doesNotMatch(JSON.stringify(filtered), /private|payload|message|seq"/);
+for (const extra of [
+  { data: 'unexpected' }, { register: '<tag>' }, { op: -1 }, { id: Number.MAX_SAFE_INTEGER + 1 },
+  { durationMs: -1 }, { ms: 1.5 }, { problem: 'false' }, { category: 'a'.repeat(25) },
+]) {
   const report = JSON.parse(text);
   Object.assign(report.events[0], extra);
   assert.throws(() => view.parse(JSON.stringify(report)), /event/);

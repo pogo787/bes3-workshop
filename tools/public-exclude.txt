@@ -10,3 +10,4 @@ dev.html
 web/dev/
 docs/dev/
 tools/github-release.sh
+tools/gitlab-push.sh

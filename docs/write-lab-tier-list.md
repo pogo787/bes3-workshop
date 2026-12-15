@@ -938,8 +938,8 @@ Writable without the extra high-impact name confirmation. Every write is still i
 | DriveUnit | BIKE_LIGHT | 0x181c | bool | yes | yes | Bike Light |  |
 | DriveUnit | BIKE_LIGHT_AVAILABLE | 0x1820 | bool | yes | yes | Bike Light Available |  |
 | DriveUnit | BIKE_LIGHT_CONFIGURATION | 0x1821 | unknown | yes | yes | Bike Light Configuration |  |
-| DriveUnit | HIGH_POWER_PORT_ACTIVE | 0x1832 | unknown | yes | yes | High Power Port Active |  |
-| DriveUnit | LOW_POWER_PORT_ACTIVE | 0x1831 | unknown | yes | yes | Low Power Port Active |  |
+| DriveUnit | HIGH_POWER_PORT_ACTIVE | 0x1832 | bool | yes | yes | High Power Port Active |  |
+| DriveUnit | LOW_POWER_PORT_ACTIVE | 0x1831 | bool | yes | yes | Low Power Port Active |  |
 | RemoteControl | LANGUAGE | 0x2181 | string | yes | yes | Language |  |
 | RemoteControl | LED_COLORS | 0x20a2 | uint32List | yes | yes | LED Colors |  |
 | RemoteControl | SERVICE_DUE | 0x2185 | serviceDue | yes | yes | Service Due |  |

@@ -204,8 +204,8 @@ metadata and omits messages, exceptions and payloads.
 An anonymised JSON export can still be opened, but the removed bytes cannot be
 recovered.
 
-CI runs `node tools/check-all.mjs` and `node tools/check-workshop-light.mjs` on
-every push and pull request via `.github/workflows/check.yml`.
+Run `bash tools/gate.sh` for the same checks as CI on Node 20 and 24.
+See [Contributing](CONTRIBUTING.md) for setup and generated-file checks.
 
 ## Foundations & Acknowledgments
 

@@ -66,6 +66,21 @@ for (const hex of ['', '00 00', 'ff ff', '****', 'bb cc']) {
   other.values['DriveUnit.SERIAL_NUMBER'].hex = hex;
   assert.equal(trends(first, other).rows.length, 0);
 }
+// A replaced second pack must not hide valid trends from the first one.
+const dual = (n, hex) => fixture({
+  ...sample(n).values,
+  'Battery2.SERIAL_NUMBER': { status: 'ok', hex },
+  'Battery2.STATE_OF_HEALTH': { status: 'ok', value: 95 - n },
+});
+const pair = dual(0, '04 cd');
+const matched = trends(pair, dual(2, '04 CD'));
+assert.equal(matched.warnings.length, 0);
+assert.deepEqual(Array.from(matched.rows, row => row.component),
+  ['DriveUnit', 'Battery', 'Battery', 'Battery', 'Battery2']);
+const replaced = trends(pair, dual(2, '05 cd'));
+assert.deepEqual(Array.from(replaced.rows, row => row.component),
+  ['DriveUnit', 'Battery', 'Battery', 'Battery']);
+assert.match(replaced.warnings[0], /Battery 2/);
 second.values['Battery.STATE_OF_HEALTH'].status = 'timeout';
 second.values['Battery.NUMBER_OF_FULL_CHARGE_CYCLES'].value = -1;
 assert.equal(trends(first, second).rows.length, 2);

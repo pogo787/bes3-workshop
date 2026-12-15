@@ -512,10 +512,15 @@ check('source: CI runs both checks and the pre-commit hook still runs the gate',
   const ciPath = path.join(repo, '.github', 'workflows', 'check.yml');
   assert(existsSync(ciPath), 'the CI workflow exists');
   const ci = readFileSync(ciPath, 'utf8');
-  assert(/node tools\/check-all\.mjs/.test(ci), 'CI runs the quality gate');
-  assert(/node tools\/check-workshop-light\.mjs/.test(ci), 'CI runs the regression suite');
+  assert(/^\s*run: bash tools\/gate\.sh\s*$/m.test(ci), 'CI invokes the shared gate');
+  assert(/persist-credentials: false/.test(ci), 'CI does not persist checkout credentials');
+  const gate = readFileSync(path.join(repo, 'tools', 'gate.sh'), 'utf8');
+  assert(/^node tools\/check-all\.mjs$/m.test(gate), 'gate runs focused checks');
+  assert(/^node tools\/check-workshop-light\.mjs$/m.test(gate), 'gate runs the regression suite');
+  assert(/^  node tools\/public-tree\.mjs --out /m.test(gate), 'public CI checks a filtered tree');
+  assert(/--check/.test(gate), 'gate checks generated files');
   const hook = readFileSync(path.join(repo, 'githooks', 'pre-commit'), 'utf8');
-  assert(/node tools\/check-all\.mjs/.test(hook), 'the pre-commit hook still runs the quality gate');
+  assert(/^exec node tools\/check-all\.mjs$/m.test(hook), 'the pre-commit hook still runs the quality gate');
 });
 
 check('source: service interval inputs are readable in both themes and at narrow widths (source check)', () => {

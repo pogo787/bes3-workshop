@@ -48,6 +48,13 @@ const exclusions = readFileSync(manifestPath, 'utf8')
   .map((line) => line.replace(/#.*$/, '').trim())
   .filter(Boolean);
 
+// A missing rule must stop publication even if the private file happens to be absent.
+for (const required of ['docs/internal/', 'tools/github-release.sh', 'tools/gitlab-push.sh',
+  'tools/export-for-review.mjs', 'web/parts/', 'web/data/part-images.json',
+  'web/workshop/part-images-pdf.js', 'dev.html', 'web/dev/', 'docs/dev/']) {
+  if (!exclusions.includes(required)) throw Error('Missing public exclusion: ' + required);
+}
+
 function isExcluded(relPath) {
   return exclusions.some((rule) => (rule.endsWith('/') ? relPath.startsWith(rule) : relPath === rule));
 }
@@ -169,12 +176,7 @@ walkFiles(outDir, outFiles);
 const privacyFindings = [];
 for (const abs of outFiles) {
   const relPath = path.relative(outDir, abs).split(path.sep).join('/');
-  let text;
-  try {
-    text = readFileSync(abs, 'utf8');
-  } catch (_) {
-    continue;
-  }
+  const text = readFileSync(abs, 'utf8');
   if (text.includes('\u0000')) continue;
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {

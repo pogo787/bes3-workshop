@@ -6,7 +6,8 @@
 //
 // Usage: node tools/build-address-docs.mjs
 
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { generatedFile } from './generated-file.mjs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -83,7 +84,5 @@ if (examples.length) {
 }
 
 const outDir = path.join(root, 'docs');
-mkdirSync(outDir, { recursive: true });
 const outPath = path.join(outDir, 'address-registry.md');
-writeFileSync(outPath, lines.join('\n') + '\n');
-console.log(`Wrote ${outPath} (${addresses.length} addresses, ${examples.length} worked examples)`);
+generatedFile(outPath, lines.join('\n') + '\n');

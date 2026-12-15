@@ -5,8 +5,9 @@ guidelines and [`AGENTS.md`](AGENTS.md) before submitting changes.
 
 ## Core Principles
 
-1. **English only:** Write all documentation, code comments, UI labels, test
-   descriptions, and commit messages in English.
+1. **Language:** Write code, comments, documentation, tests and commit messages
+   in English. English is the default. Maintain German UI, accessibility
+   labels and report translations. Verify both languages in Demo.
 2. **Hardware-free verification by default:** Develop and test using the
    built-in simulated demo and synthetic fixtures. Never commit real Bosch
    serial numbers (`NNNNN-NNNN-NN-XXX-NN-NNNN`), customer references, or
@@ -30,17 +31,38 @@ Enable the repository pre-commit hook after cloning:
 git config core.hooksPath githooks
 ```
 
-Before opening a pull request, run all three checks on Node 20 or Node 24:
+Use Git, Bash (Git Bash on Windows) and Node 20 or 24. No package install is
+needed for the checks. Stage intended files first so the filtered tree includes
+new paths. Run the same command as CI from the repository root.
 
 ```bash
-node tools/check-all.mjs
-node tools/check-workshop-light.mjs
-work=$(mktemp -d)
-node tools/public-tree.mjs --out "$work/public"
+bash tools/gate.sh
 ```
 
-Every behavioral change must update `POLICY.VERSION` in
-`web/workshop/write-policy.js` (minor bump for features, patch bump for fixes),
-add a matching top entry in [`docs/CHANGELOG.md`](docs/CHANGELOG.md), and keep
-the documented suite count in [`docs/workshop-write-safety.md`](docs/workshop-write-safety.md)
-in sync with `node tools/check-workshop-light.mjs`.
+The gate checks whitespace, script syntax, generated files, the application
+and the filtered public tree. Look for `ALL GATES PASSED` and exit code zero.
+To diagnose failures, run `node tools/check-all.mjs` for focused checks or
+`node tools/check-workshop-light.mjs` for simulated transport regressions.
+
+## Generated files
+
+After an approved registry change, run these commands in order and review
+the resulting diffs. Append `--check` to any command for a read-only comparison.
+
+```bash
+node tools/build-address-registry.mjs
+node tools/build-address-docs.mjs
+node tools/build-write-lab-tier-list.mjs
+```
+
+The demo builder is separate. Use only a synthetic JSON fixture with
+`synthetic: true` and a `results` array. The command
+`node tools/build-workshop-demo.js --synthetic fixture.json` replaces
+`web/workshop/demo-data.js`. Review the generated data before staging.
+Never use a customer export.
+
+For changes to application behavior, update `POLICY.VERSION` in
+`web/workshop/write-policy.js` and [the changelog](docs/CHANGELOG.md).
+Use a minor version for features and a patch for fixes. Keep the recorded
+test results in [write safety](docs/workshop-write-safety.md) accurate.
+Documentation and tooling maintenance can keep the current app version.

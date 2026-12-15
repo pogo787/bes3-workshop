@@ -15,11 +15,11 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Set up Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
-      - name: Repository quality gate
-        run: node tools/check-all.mjs
-      - name: Hardware-free regression suite
-        run: node tools/check-workshop-light.mjs
+      - name: Verify repository and filtered public tree
+        run: bash tools/gate.sh

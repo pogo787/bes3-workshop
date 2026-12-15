@@ -62,43 +62,36 @@
 ## Commands and Git
 - Inspect scripts and Git hooks before requesting permission to run them.
 - Do not install packages without approval.
-- After a verified change set, commit automatically and push to the local
-  GitLab remote (`origin`), without waiting for a separate instruction.
-  "Verified" means the relevant checks pass and `git diff --check` is clean.
-- Inside the container, run `tools/gitlab-push.sh --no-push` after a verified
-  change set. It re-runs both suites and `tools/export-for-review.mjs` without
-  hitting the container's `git push` deny rule. Do not call the wrapper without
-  `--no-push` inside the container.
-- After committing locally, always print the exact one-line host push command
-  for this repository's host checkout, using the `tools/gitlab-push.sh` wrapper.
-  The host wrapper handles `safe.directory`, the push and repository ownership.
-  If it is unavailable, fall back to the explicit host command in the push report.
-- The review filename scheme is always `bes3-workshop-{version}-{date}.md`, for
-  example `bes3-workshop-0.59.0-2026-11-20.md`; do not add timestamps or suffixes.
-  The wrapper never stages or commits the export.
-- The review export contains `docs/internal/`. Keep it out of git, never attach
-  it to a GitLab or GitHub issue, and use it only in a private AI session.
-- Push only to the local GitLab server. Never commit or push to GitHub, and
-  never add a GitHub remote to this repository. The public GitHub tree is
-  published separately by the user; this history, its author identity, and
-  its internal documentation must never reach GitHub.
-- If a check fails, do not commit or push. Fix the failure or report it.
-- If the push fails (no SSH client, key, or network), keep the commit local,
-  report the exact host command, and do not retry destructively.
-- Never run destructive Git commands or force-push.
-- Do not change OpenCode permissions or configuration to bypass a restriction.
-- Gated changes (protocol, writes, keepalive, safety) still require explicit
-  approval before they are made, regardless of this automatic Git policy.
+- Identify the checkout before any Git operation. A public clone has no private
+  push wrapper or internal guides. In a public clone, follow CONTRIBUTING.md
+  and leave publication to the maintainer. Never infer push permission from
+  a remote named origin.
+- In the private checkout, follow the private workflow in
+  `docs/internal/agent-skills/bes3-release/SKILL.md`. After a verified change,
+  commit and push to the verified local GitLab origin only. Inside the
+  restricted container use `tools/gitlab-push.sh --no-push` after committing
+  and report the host command. Never add a GitHub remote to this checkout.
+- Only the maintainer publishes from a separate filtered clone. Never push
+  private history, review exports, internal docs or personal author metadata
+  to GitHub. Never force-push, discard changes or bypass permissions.
+- Stop on failed checks. Keep a failed push local and report the host
+  command. Always include the exact host wrapper command after a private
+  commit. Hardware approval requirements apply throughout.
 
 ## Verification and reporting
-- Use `./tools/gate.sh` as the single local gate: it runs `git diff --check`,
-  both suites and the public-tree check in order and prints `ALL GATES PASSED`.
+- Stage intended files explicitly, including new files. Run `bash tools/gate.sh`
+  with Git, Bash and Node 20 or 24. It checks whitespace, syntax, generated
+  files, both suites and the filtered tree. The private checkout also tests
+  release permissions and identity offline. Require exit zero and
+  `ALL GATES PASSED`. Check the staged diff and working tree before committing.
 - Run only approved and relevant checks.
 - Never claim a test passed unless it was actually executed successfully.
 - Summarize changed files, checks performed, limitations, and remaining risks.
 
 ## Output discipline
-- Run checks with filtered output (see the bes3-checks skill); paste at most 12 lines.
-- Read files by line range or grep; never print large files in full.
-- Load the bes3-boundaries skill before touching engine.js, protocol.js,
-  transports or write-policy.js.
+- Show up to 12 lines of filtered check output and preserve the exit code.
+- Read files by line range or search, avoiding full registries and vendor bundles.
+- In the private checkout, read the matching guides under
+  `docs/internal/agent-skills/` before checks, releases or work on hardware paths.
+  Read bes3-boundaries before touching engine.js, protocol.js, messageTypes.js,
+  transports or write-policy.js. The hardware rules above also apply to public clones.
